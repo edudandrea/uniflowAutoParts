@@ -256,6 +256,33 @@ namespace UniflowAutoParts.Api.Migrations
                     b.ToTable("Categorias");
                 });
 
+            modelBuilder.Entity("back.Models.CertificadoFiscal", b =>
+                {
+                    b.Property<int>("EmpresaId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("UsuarioId")
+                        .HasColumnType("integer");
+
+                    b.Property<byte[]>("CredenciaisProtegidas")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("NomeArquivo")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTime>("Validade")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("EmpresaId", "UsuarioId");
+
+                    b.HasIndex("UsuarioId");
+
+                    b.ToTable("CertificadosFiscais");
+                });
+
             modelBuilder.Entity("back.Models.Cliente", b =>
                 {
                     b.Property<long>("Id")
@@ -558,6 +585,44 @@ namespace UniflowAutoParts.Api.Migrations
                     b.HasKey("EmpresaId");
 
                     b.ToTable("ConfiguracoesTributarias");
+                });
+
+            modelBuilder.Entity("back.Models.ConfirmacaoPix", b =>
+                {
+                    b.Property<int>("EmpresaId")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("ClienteId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("CodigoQr")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("ConfirmadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("UsuarioId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Valor")
+                        .HasPrecision(13, 2)
+                        .HasColumnType("numeric(13,2)");
+
+                    b.Property<Guid>("VendaId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("EmpresaId", "Id");
+
+                    b.HasIndex("ClienteId");
+
+                    b.HasIndex("EmpresaId", "VendaId");
+
+                    b.ToTable("ConfirmacoesPix");
                 });
 
             modelBuilder.Entity("back.Models.Empresas", b =>
@@ -1006,6 +1071,35 @@ namespace UniflowAutoParts.Api.Migrations
                     b.ToTable("Estoques");
                 });
 
+            modelBuilder.Entity("back.Models.FormaPagamento", b =>
+                {
+                    b.Property<int>("EmpresaId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Tipo")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<bool>("Ativa")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ChavePix")
+                        .HasMaxLength(77)
+                        .HasColumnType("character varying(77)");
+
+                    b.Property<string>("CidadeRecebedor")
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)");
+
+                    b.Property<string>("NomeRecebedor")
+                        .HasMaxLength(25)
+                        .HasColumnType("character varying(25)");
+
+                    b.HasKey("EmpresaId", "Tipo");
+
+                    b.ToTable("FormasPagamento");
+                });
+
             modelBuilder.Entity("back.Models.Marca", b =>
                 {
                     b.Property<long>("Id")
@@ -1422,6 +1516,21 @@ namespace UniflowAutoParts.Api.Migrations
                     b.Navigation("CategoriaPai");
                 });
 
+            modelBuilder.Entity("back.Models.CertificadoFiscal", b =>
+                {
+                    b.HasOne("back.Models.Empresas", null)
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("back.Models.Users", null)
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("back.Models.Cliente", b =>
                 {
                     b.HasOne("back.Models.CadastroEndereco", "CadastroEndereco")
@@ -1476,6 +1585,21 @@ namespace UniflowAutoParts.Api.Migrations
 
             modelBuilder.Entity("back.Models.ConfiguracaoTributaria", b =>
                 {
+                    b.HasOne("back.Models.Empresas", null)
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("back.Models.ConfirmacaoPix", b =>
+                {
+                    b.HasOne("back.Models.Cliente", null)
+                        .WithMany()
+                        .HasForeignKey("ClienteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("back.Models.Empresas", null)
                         .WithMany()
                         .HasForeignKey("EmpresaId")
@@ -1545,6 +1669,15 @@ namespace UniflowAutoParts.Api.Migrations
                     b.Navigation("NotaFiscalItem");
 
                     b.Navigation("Produto");
+                });
+
+            modelBuilder.Entity("back.Models.FormaPagamento", b =>
+                {
+                    b.HasOne("back.Models.Empresas", null)
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("back.Models.MunicipioManual", b =>

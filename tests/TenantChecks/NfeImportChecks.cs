@@ -16,11 +16,12 @@ internal static class NfeImportChecks
         const string chave = "43261112345678000195550010000000011123456780";
         var xml = $"""
             <nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe{chave}">
-            <ide><mod>55</mod><nNF>1</nNF><serie>1</serie><dhEmi>2026-11-06T09:00:00-03:00</dhEmi></ide>
+            <ide><mod>55</mod><tpAmb>1</tpAmb><tpNF>1</tpNF><nNF>1</nNF><serie>1</serie><dhEmi>2026-11-06T09:00:00-03:00</dhEmi></ide>
             <emit><CNPJ>12345678000195</CNPJ><xNome>Fornecedor de teste</xNome></emit>
+            <dest><CNPJ>00000000000001</CNPJ></dest>
             <det nItem="1"><prod><cProd>ABC</cProd><xProd>Peca de teste</xProd><uCom>UN</uCom><qCom>2</qCom><vUnCom>12.50</vUnCom><vProd>25.00</vProd></prod></det>
             <total><ICMSTot><vProd>25.00</vProd><vNF>25.00</vNF></ICMSTot></total>
-            </infNFe></NFe></nfeProc>
+            </infNFe></NFe><protNFe><infProt><tpAmb>1</tpAmb><chNFe>{chave}</chNFe><cStat>100</cStat><nProt>135260000000001</nProt></infProt></protNFe></nfeProc>
             """;
         var tenant = new TenantContext(new HttpContextAccessor
         {
@@ -41,6 +42,16 @@ internal static class NfeImportChecks
 
         await using (var db = new AppDbContext(options, tenant))
         {
+            Check((await Import(db, xml.Replace("<tpAmb>1</tpAmb>", "<tpAmb>2</tpAmb>"))).Result is BadRequestObjectResult,
+                "Aceitou uma NF-e de homologação em estoque de produção.");
+            Check((await Import(db, xml.Replace("<cStat>100</cStat>", "<cStat>110</cStat>"))).Result is BadRequestObjectResult,
+                "Aceitou uma NF-e sem autorização.");
+            Check((await Import(db, xml.Replace("00000000000001", "00000000000002"))).Result is BadRequestObjectResult,
+                "Aceitou uma NF-e de outra empresa.");
+            Check((await Import(db, xml.Replace("<qCom>2</qCom>", "<qCom>0</qCom>"))).Result is BadRequestObjectResult,
+                "Aceitou um item com quantidade inválida.");
+            Check(!await db.EntradasCompra.AnyAsync() && !await db.Clientes.AnyAsync() && !await db.Estoques.AnyAsync(),
+                "Uma rejeição de XML deixou alterações persistidas.");
             var result = await Import(db, xml);
             Check(result.Result is CreatedResult { Value: ImportarNfeResponse }, "Importacao valida nao retornou 201.");
             db.ChangeTracker.Clear();

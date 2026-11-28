@@ -14,7 +14,8 @@ namespace back.Controllers;
 
 [ApiController]
 [Route("api/notas-fiscais")]
-public sealed class EmissaoNfeController(AppDbContext db, TenantContext tenant, NfeAutorizacaoService sefaz, SefazEventosService eventos) : ControllerBase
+public sealed class EmissaoNfeController(AppDbContext db, TenantContext tenant, NfeAutorizacaoService sefaz, SefazEventosService eventos,
+    CertificadoFiscalService certificados) : ControllerBase
 {
     [HttpPost("emitir")]
     [RequestSizeLimit(2_000_000)]
@@ -30,6 +31,8 @@ public sealed class EmissaoNfeController(AppDbContext db, TenantContext tenant, 
         if (request.Csosn is not null) dados += "|CSOSN:" + request.Csosn;
         if (request.VendaOrigemId is not null) dados += "|VENDA:" + request.VendaOrigemId;
         if (request.RetiradaNoEstabelecimento) dados += "|RETIRADA";
+        if (request.ConfirmacoesPix is { Count: > 0 } confirmacoes)
+            dados += "|PIX:" + string.Join(",", confirmacoes.Order());
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(dados)));
         var existing = await db.NotasFiscais.SingleOrDefaultAsync(n => n.EmpresaId == tenant.EmpresaId && n.SolicitacaoId == request.SolicitacaoId, token);
         if (existing is not null)
@@ -37,6 +40,7 @@ public sealed class EmissaoNfeController(AppDbContext db, TenantContext tenant, 
         try
         {
             long? origemId = null;
+            var solicitacoesVenda = new List<Guid> { request.SolicitacaoId };
             if (request.VendaOrigemId is { } origem)
             {
                 var anterior = await db.NotasFiscais.SingleOrDefaultAsync(n => n.Id == origem && n.EmpresaId == tenant.EmpresaId, token);
@@ -45,7 +49,10 @@ public sealed class EmissaoNfeController(AppDbContext db, TenantContext tenant, 
                 var revisoes = await db.NotasFiscais.Where(n => n.EmpresaId == tenant.EmpresaId && (n.Id == origemId || n.VendaOrigemId == origemId)).ToListAsync(token);
                 if (revisoes.Any(n => n.Situacao != "Rejeitada" || n.XmlEnvioNfe.Length == 0))
                     return Conflict("Somente vendas com todas as tentativas rejeitadas podem ter uma nova revisao fiscal. Consulte a nota pendente no menu NF-e.");
+                solicitacoesVenda.AddRange(revisoes.Where(n => n.SolicitacaoId.HasValue).Select(n => n.SolicitacaoId!.Value));
             }
+            var erroPagamento = await ValidarPagamentos(request, solicitacoesVenda, token);
+            if (erroPagamento is not null) return BadRequest(erroPagamento);
             var empresa = await db.Empresas.SingleAsync(e => e.Id == tenant.EmpresaId, token);
             var config = await db.ConfiguracoesFiscais.SingleOrDefaultAsync(c => c.EmpresaId == tenant.EmpresaId, token) ?? new ConfiguracaoFiscal { EmpresaId = tenant.EmpresaId };
             var tax = await db.ConfiguracoesTributarias.SingleOrDefaultAsync(c => c.EmpresaId == tenant.EmpresaId, token);
@@ -57,7 +64,7 @@ public sealed class EmissaoNfeController(AppDbContext db, TenantContext tenant, 
             var produtos = await db.CadastroItens.Where(p => p.EmpresaId == tenant.EmpresaId && ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, token);
             var numeracao = await db.NumeracoesNfe.SingleOrDefaultAsync(n => n.EmpresaId == tenant.EmpresaId && n.Ambiente == config.Ambiente && n.Serie == request.Serie, token);
             var numero = Math.Max(numeracao?.ProximoNumero ?? 1, await EmitenteFiscalController.ProximoLivre(db, tenant.EmpresaId, config.Ambiente, request.Serie, token));
-            using var cert = SefazEventosService.CarregarCertificado(request.Base64, request.Password);
+            using var cert = await certificados.CarregarAsync(request.Base64, request.Password, token);
             var nota = NfeGerador.Criar(empresa, config, tax, cliente, produtos, request, numero, tenant.UsuarioId, cert);
             nota.HashSolicitacao = hash; nota.VendaOrigemId = origemId;
             db.NotasFiscais.Add(nota);
@@ -78,6 +85,26 @@ public sealed class EmissaoNfeController(AppDbContext db, TenantContext tenant, 
         { return Conflict("A solicitacao ou numeracao ja foi registrada. Consulte as notas antes de repetir a operacao."); }
     }
 
+    private async Task<string?> ValidarPagamentos(EmitirNfeRequest request, List<Guid> solicitacoesVenda, CancellationToken token)
+    {
+        if (request.Pagamentos is not { Count: > 0 and <= 100 } || request.SolicitacaoId == Guid.Empty)
+            return "Informe os pagamentos e a identificação da venda.";
+        if (request.Pagamentos.Any(p => p.Forma is "Cartão de crédito" or "Cartão de débito" or "Boleto"))
+            return "O C6 precisa confirmar o cartão ou registrar o boleto antes da emissão. A integração bancária está indisponível.";
+
+        var valoresPix = request.Pagamentos.Where(p => p.Forma is "Pix" or "Pix (estatico)").Select(p => p.Valor).Order().ToArray();
+        var ids = request.ConfirmacoesPix ?? [];
+        if (ids.Count != valoresPix.Length || ids.Distinct().Count() != ids.Count)
+            return "Confirme cada pagamento Pix antes de emitir a nota.";
+        var confirmacoes = await db.ConfirmacoesPix.AsNoTracking()
+            .Where(p => solicitacoesVenda.Contains(p.VendaId)).ToListAsync(token);
+        return confirmacoes.Count == ids.Count &&
+            confirmacoes.All(p => p.ClienteId == request.ClienteId && ids.Contains(p.Id)) &&
+            valoresPix.SequenceEqual(confirmacoes.Select(p => p.Valor).Order())
+            ? null
+            : "Confira se os pagamentos Pix confirmados correspondem ao cliente e aos valores desta venda.";
+    }
+
     [HttpPost("{id:long}/autorizacao/consultar")]
     public async Task<IActionResult> Consultar(long id, CertificadoRequest request, CancellationToken token)
     {
@@ -89,7 +116,7 @@ public sealed class EmissaoNfeController(AppDbContext db, TenantContext tenant, 
         if (nota.Situacao is "Autorizada" or "Cancelada" or "Rejeitada") return Ok(ToResponse(nota));
         try
         {
-            using var cert = SefazEventosService.CarregarCertificado(request.Base64, request.Password);
+            using var cert = await certificados.CarregarAsync(request.Base64, request.Password, token);
             NfeAssinatura.ValidarTitular(cert, nota.ChaveAcesso.Substring(6, 14));
             var retorno = nota.Recibo.Length > 0 ? await sefaz.ConsultarReciboAsync(nota, cert, token) : new System.Xml.Linq.XDocument(await eventos.ConsultarAsync(nota, cert, token));
             NfeAutorizacaoService.AplicarRetorno(nota, retorno);
@@ -98,7 +125,7 @@ public sealed class EmissaoNfeController(AppDbContext db, TenantContext tenant, 
             return Ok(ToResponse(nota));
         }
         catch (Exception e) when (e is ArgumentException or CryptographicException) { return BadRequest("Nao foi possivel validar o certificado: " + e.Message); }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or XmlException)
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or XmlException)
         { return Problem(statusCode: 502, detail: "Consulta sem confirmacao. A nota mantem a mesma chave e deve ser consultada novamente."); }
     }
 
@@ -118,7 +145,7 @@ public sealed class EmissaoNfeController(AppDbContext db, TenantContext tenant, 
             return Conflict("Consulte a SEFAZ antes de reenviar. O reenvio exige XML salvo e nota rejeitada ou nao localizada, sem recibo pendente.");
         try
         {
-            using var cert = SefazEventosService.CarregarCertificado(request.Base64, request.Password);
+            using var cert = await certificados.CarregarAsync(request.Base64, request.Password, token);
             NfeAssinatura.ValidarTitular(cert, nota.ChaveAcesso.Substring(6, 14));
             if (await db.NotaFiscalEventos.AnyAsync(e => e.NotaFiscalId == id && (e.Situacao == "Pendente" || e.Situacao == "Indeterminado"), token))
                 return Conflict("Existe evento sem confirmacao. Consulte a nota antes de reenviar.");
@@ -136,7 +163,7 @@ public sealed class EmissaoNfeController(AppDbContext db, TenantContext tenant, 
             return Ok(ToResponse(nota));
         }
         catch (Exception e) when (e is ArgumentException or CryptographicException) { return BadRequest(e.Message); }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or XmlException)
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or XmlException)
         { return Problem(statusCode: 502, detail: "Nao foi possivel confirmar a situacao na SEFAZ antes do reenvio. Nenhum novo XML foi transmitido nesta tentativa; consulte a mesma nota."); }
     }
 
@@ -148,7 +175,7 @@ public sealed class EmissaoNfeController(AppDbContext db, TenantContext tenant, 
             NfeAutorizacaoService.AplicarRetorno(nota, result);
             await new NfeEstoqueSaidaService(db).SincronizarAsync(nota, CancellationToken.None);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or XmlException)
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or XmlException)
         {
             nota.MotivoAutorizacao = "Sem confirmacao da SEFAZ. Consulte a mesma nota antes de qualquer novo envio.";
         }

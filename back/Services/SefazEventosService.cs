@@ -24,7 +24,7 @@ public class SefazEventosService(SefazTransporte? transporte = null)
         nota.ChaveAcesso.Length != 44 || nota.ChaveAcesso[34] != '1' ? "Eventos de notas emitidas em contingencia ainda nao estao habilitados." :
         nota.Situacao != "Autorizada" ? "Somente notas autorizadas podem receber estes eventos." : null;
 
-    public static X509Certificate2 CarregarCertificado(string base64, string password)
+    public static X509Certificate2 CarregarCertificado(string? base64, string? password)
     {
         if (string.IsNullOrWhiteSpace(base64) || string.IsNullOrEmpty(password))
             throw new ArgumentException("Cadastre o certificado A1 e a senha em Configuracoes > Certificado e Tributacoes.");

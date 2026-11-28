@@ -33,6 +33,7 @@ export const routes: Routes = [
       { path: 'configuracoes/municipios', loadComponent: () => import('./pages/municipalities/municipalities.component').then(m => m.MunicipalitiesComponent) },
       { path: 'configuracoes/categorias', loadComponent: () => import('./pages/categories/categories.component').then(m => m.CategoriesComponent) },
       { path: 'configuracoes/marcas', loadComponent: () => import('./pages/brands/brands.component').then(m => m.BrandsComponent) },
+      { path: 'configuracoes/formas-pagamento', loadComponent: () => import('./pages/payment-settings/payment-settings.component').then(m => m.PaymentSettingsComponent) },
       { path: 'configuracoes/certificado-digital', loadComponent: () => import('./pages/fiscal-settings/fiscal-settings.component').then(m => m.FiscalSettingsComponent) },
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
       { path: '**', redirectTo: 'dashboard' },

@@ -62,14 +62,18 @@ public static class NotaFiscalXml
         try { documento = Ler(xml); }
         catch (XmlException) { return null; }
 
-        var raiz = documento.Root;
+        return LerInfoComProtocolo(documento.Root, chave, "1");
+    }
+
+    internal static XElement? LerInfoComProtocolo(XElement? raiz, string chave, string ambiente)
+    {
         if (raiz?.Name != Ns + "nfeProc") return null;
         var info = raiz.Element(Ns + "NFe")?.Element(Ns + "infNFe");
         var ide = info?.Element(Ns + "ide");
         var protocolo = raiz.Element(Ns + "protNFe")?.Element(Ns + "infProt");
         if (chave.Length != 44 || !chave.All(char.IsAsciiDigit) || info?.Attribute("Id")?.Value != "NFe" + chave
-            || ide?.Element(Ns + "tpAmb")?.Value != "1"
-            || protocolo?.Element(Ns + "tpAmb")?.Value != "1" || protocolo.Element(Ns + "chNFe")?.Value != chave
+            || ide?.Element(Ns + "tpAmb")?.Value != ambiente
+            || protocolo?.Element(Ns + "tpAmb")?.Value != ambiente || protocolo.Element(Ns + "chNFe")?.Value != chave
             || protocolo.Element(Ns + "cStat")?.Value is not ("100" or "150")
             || protocolo.Element(Ns + "nProt")?.Value is not { Length: 15 } numeroProtocolo
             || !numeroProtocolo.All(char.IsAsciiDigit))
@@ -105,7 +109,7 @@ public static class NotaFiscalXml
         var ambiente = Read(ide, "tpAmb");
         if (ambiente is not ("1" or "2") || Read(protocolo, "tpAmb") != ambiente)
             throw new ArgumentException("Ambiente fiscal invalido ou divergente.");
-        if (Read(protocolo, "cStat") is not ("100" or "150") || Read(protocolo, "nProt").Length != 15)
+        if (LerInfoComProtocolo(root, chave, ambiente) is null)
             throw new ArgumentException("O XML nao possui protocolo de autorizacao valido.");
         if (!DateTimeOffset.TryParse(Read(ide, "dhEmi"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var emissao)
             || !decimal.TryParse(info.Element(Ns + "total")?.Element(Ns + "ICMSTot")?.Element(Ns + "vNF")?.Value,

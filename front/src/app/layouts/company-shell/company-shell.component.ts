@@ -67,6 +67,7 @@ export class CompanyShellComponent {
         { label: 'Cadastro de municípios', icon: 'map-pin', path: '/app/configuracoes/municipios' },
         { label: 'Categorias', icon: 'tags', path: '/app/configuracoes/categorias' },
         { label: 'Marcas', icon: 'badge', path: '/app/configuracoes/marcas' },
+        { label: 'Formas de pagamento', icon: 'wallet-cards', path: '/app/configuracoes/formas-pagamento' },
         { label: 'Certificado e tributações', icon: 'lock', path: '/app/configuracoes/certificado-digital' },
       ],
     },

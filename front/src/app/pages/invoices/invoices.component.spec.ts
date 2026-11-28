@@ -7,7 +7,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { environment } from '../../../environments/environment';
 import { NotaFiscal, NotaFiscalListaResponse } from '../../core/app-models';
-import { FiscalCertificateService } from '../../core/fiscal-certificate.service';
 import { AppIconComponent } from '../../shared/app-icon/app-icon.component';
 import { InvoicesComponent } from './invoices.component';
 
@@ -15,8 +14,6 @@ describe('InvoicesComponent', () => {
   let fixture: ComponentFixture<InvoicesComponent>;
   let http: HttpTestingController;
   let element: HTMLElement;
-  const certificate = { base64: 'certificado-de-teste', password: 'senha-de-teste', fileName: 'teste.pfx', uf: 'RS', environment: 'homologacao' };
-  const certificates = { load: vi.fn(() => certificate) };
   const nota: NotaFiscal = {
     id: 7, numero: '1700', serie: '1', emissao: '2026-11-06T12:00:00Z', cliente: 'Cliente cadastrado', documentoCliente: '12345678909',
     tipo: 'NFe', situacao: 'Autorizada', valor: 250.5, chaveAcesso: '43261112345678000195550010000000011123456780',
@@ -31,10 +28,9 @@ describe('InvoicesComponent', () => {
   function action(text: string) { return [...element.querySelectorAll<HTMLButtonElement>('.row-actions button')].find(b => b.textContent?.includes(text))!; }
 
   beforeEach(async () => {
-    certificates.load.mockReturnValue(certificate);
     TestBed.overrideComponent(AppIconComponent, { set: { template: '', imports: [] } });
     await TestBed.configureTestingModule({
-      imports: [InvoicesComponent], providers: [{ provide: SessionService, useFactory: sessionStub }, provideHttpClient(), provideHttpClientTesting(), { provide: AlertService, useValue: { notify: vi.fn(), confirm: vi.fn().mockResolvedValue(true) } }, { provide: FiscalCertificateService, useValue: certificates }],
+      imports: [InvoicesComponent], providers: [{ provide: SessionService, useFactory: sessionStub }, provideHttpClient(), provideHttpClientTesting(), { provide: AlertService, useValue: { notify: vi.fn(), confirm: vi.fn().mockResolvedValue(true) } }],
     }).compileComponents();
     HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -56,7 +52,7 @@ describe('InvoicesComponent', () => {
     http.expectNone(req => req.url.endsWith('/reenviar'));
     click('.resend-submit');
     const req = http.expectOne(api + '/7/autorizacao/reenviar');
-    expect(req.request.method).toBe('POST'); expect(req.request.body).toEqual({ base64: certificate.base64, password: certificate.password });
+    expect(req.request.method).toBe('POST'); expect(req.request.body).toEqual({});
     expect(element.querySelector<HTMLButtonElement>('.resend-submit')!.disabled).toBe(true);
     req.flush(authorization); listRequest().flush(response([{ ...nota, podeReenviar: false, codigoAutorizacao: '100' }])); fixture.detectChanges();
     expect(element.querySelector('.resend-result')!.textContent).toContain('143260000000001');
@@ -86,9 +82,10 @@ describe('InvoicesComponent', () => {
     listRequest().flush(response()); fixture.detectChanges();
     expect(element.querySelector<HTMLButtonElement>('[aria-label="Reenviar XML da nota 1700"]')!.disabled).toBe(true);
     click('.filters-panel .primary'); listRequest().flush(response([rejected])); fixture.detectChanges();
-    click('[aria-label="Reenviar XML da nota 1700"]'); certificates.load.mockReturnValue(null as never); click('.resend-submit');
+    click('[aria-label="Reenviar XML da nota 1700"]'); click('.resend-submit');
+    http.expectOne(api + '/7/autorizacao/reenviar').flush('Cadastre o certificado A1.', { status: 400, statusText: 'Bad Request' });
+    listRequest().flush(response([rejected])); fixture.detectChanges();
     expect(element.querySelector('.resend-dialog [role="alert"]')!.textContent).toContain('certificado A1');
-    http.expectNone(req => req.url.endsWith('/reenviar'));
   });
 
   it('loads real API records and renders the requested fiscal actions', () => {
@@ -167,7 +164,7 @@ describe('InvoicesComponent', () => {
     element.querySelector('dialog[open] form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     const req = http.expectOne(`${api}/7/cancelar?empresaId=1`);
     expect(req.request.method).toBe('POST'); expect(req.request.body.texto).toBe(textarea.value);
-    expect(req.request.body.base64).toBe(certificate.base64); expect(req.request.body.confirmarNaoCirculacao).toBe(true);
+    expect(req.request.body).not.toHaveProperty('base64'); expect(req.request.body.confirmarNaoCirculacao).toBe(true);
     expect(element.querySelector('tbody')?.textContent).not.toContain('Cancelada');
     req.flush({ codigo: '135', motivo: 'Evento registrado', protocolo: '143260000000002', sequencia: 1 });
     listRequest().flush(response([{ ...nota, situacao: 'Cancelada', podeCancelar: false, podeCorrigir: false }])); fixture.detectChanges();

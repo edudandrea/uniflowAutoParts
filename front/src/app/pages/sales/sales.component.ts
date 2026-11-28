@@ -6,12 +6,13 @@ import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { ClienteResumoResponse, Produto, EmitirNfePayload, EmissaoNfeResponse, DestinatarioFiscalData } from '../../core/app-models';
+import { paymentTypes, PixConfirmation, PixQr } from '../../core/payment.models';
 import { AppIconComponent } from '../../shared/app-icon/app-icon.component';
 import { CompanyLogoComponent } from '../../shared/company-logo/company-logo.component';
-import { FiscalCertificateService, FiscalEnvironment } from '../../core/fiscal-certificate.service';
+import { FiscalEnvironment } from '../../core/fiscal-certificate.service';
 
 interface SaleItem { produto: Produto; quantidade: number; preco: number; desconto: number; precoEditado?: boolean; origem?: string; ncm?: string; unidade?: string }
-interface Payment { id: number; forma: string; valor: number }
+interface Payment { id: string; forma: string; valor: number; pixPendente?: PixConfirmation; pixConfirmado?: boolean }
 const UF_NFE_EMITENTE = 'RS';
 const UFS_BRASIL = new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
 const NATUREZA_REVENDA = 'Venda de mercadoria adquirida ou recebida de terceiros';
@@ -39,7 +40,6 @@ export class SalesComponent {
     (fiscal ? this.fiscalMessage : this.message).set(text); this.alerts.notify(text, icon);
   }
   private readonly session = inject(SessionService);
-  private readonly certificateStore = inject(FiscalCertificateService);
   private readonly reviewDialog = viewChild<ElementRef<HTMLDialogElement>>('reviewDialog');
   private readonly fiscalOptions = viewChild<ElementRef<HTMLDetailsElement>>('fiscalOptions');
   private readonly productSearchInput = viewChild<ElementRef<HTMLInputElement>>('productSearchInput');
@@ -114,13 +114,13 @@ export class SalesComponent {
     if (this.emissionBusy() || this.emittedNote() || this.destinationBusy()) return;
     if (!this.emitir || this.tipo !== 'Venda' || this.modelo !== '55') { this.notify('Selecione Venda e NF-e modelo 55 para emitir.', 'info', true); return; }
     if (!this.cliente() || !this.itens().length || this.balance() !== 0) { this.notify('Revise cliente, itens e pagamentos antes de emitir.', 'info', true); return; }
+    const paymentIssue = this.emissionPayload ? '' : this.paymentIssue();
+    if (paymentIssue) { this.notify(paymentIssue, 'info', true); return; }
     if (!this.emissionPayload && this.destinationError()) { this.notify('Atualize os dados do cadastro antes de emitir: ' + this.destinationError(), 'info', true); return; }
     if (!this.destination && !this.emissionPayload) { this.notify('Carregue e revise o endereço fiscal do destinatário antes de emitir.', 'info', true); return; }
     if (!this.emissionPayload && this.legacyCfopWarning()) { this.notify(this.legacyCfopWarning(), 'info', true); return; }
     if (!this.fiscalEnvironment()) { this.notify('Carregue o ambiente fiscal antes de emitir.', 'info', true); return; }
     try {
-      const cert = this.certificateStore.load();
-      if (!cert) { this.notify('Cadastre o certificado A1 nas configurações antes de emitir.', 'info', true); return; }
       this.emissionPayload ??= {
         solicitacaoId: this.emissionRequestId, vendaOrigemId: this.vendaOrigemId, clienteId: this.cliente()!.id, ambiente: this.fiscalEnvironment() === 'producao' ? 1 : 2,
         modalidadeFrete: this.modalidadeFrete, indicadorPresenca: this.indicadorPresenca,
@@ -131,11 +131,12 @@ export class SalesComponent {
           origem: i.origem ?? i.produto.origemMercadoria ?? '', ncm: i.ncm ?? (i.produto.ncm ? String(i.produto.ncm).padStart(8, '0') : ''), unidade: i.unidade ?? i.produto.unidadeComercial ?? 'UN' })),
         destinatario: this.destination ?? undefined, csosn: this.csosn || undefined,
         pagamentos: this.pagamentos().map(p => ({ forma: p.forma, valor: p.valor })),
+        confirmacoesPix: this.pagamentos().filter(p => p.pixConfirmado).map(p => p.id),
       };
       this.emissionAttempted.set(true);
       if (!this.saveDraft()) { this.emissionAttempted.set(false); this.emissionPayload = null; this.notify('Não foi possível guardar a identificação da tentativa. Salve o rascunho antes de transmitir.', 'error', true); return; }
       this.emissionBusy.set(true); this.fiscalMessage.set('Enviando a NF-e. Aguarde a resposta da SEFAZ.');
-      this.api.emitirNfe(this.emissionPayload, cert).subscribe({
+      this.api.emitirNfe(this.emissionPayload).subscribe({
         next: result => this.applyEmission(result),
         error: error => {
           this.emissionBusy.set(false);
@@ -144,18 +145,15 @@ export class SalesComponent {
           this.saveDraft();
         },
       });
-    } catch { this.emissionBusy.set(false); this.notify('Não foi possível carregar o certificado ou preparar a solicitação fiscal.', 'error', true); }
+    } catch { this.emissionBusy.set(false); this.notify('Não foi possível preparar a solicitação fiscal.', 'error', true); }
   }
 
   protected consultEmission(reenviar = false): void {
     const nota = this.emittedNote(); if (!nota || this.emissionBusy()) return;
-    try {
-      const cert = this.certificateStore.load(); if (!cert) { this.notify('Cadastre o certificado A1 para consultar.', 'info', true); return; }
-      this.emissionBusy.set(true);
-      this.api.consultarAutorizacao(nota.id, cert, reenviar).subscribe({ next: result => this.applyEmission(result), error: error => {
-        this.emissionBusy.set(false); this.notify(typeof error.error === 'string' ? error.error : error.error?.detail ?? 'Não foi possível confirmar o processamento. Consulte novamente a mesma nota.', 'error', true);
-      } });
-    } catch { this.emissionBusy.set(false); this.notify('Certificado salvo inválido.', 'error', true); }
+    this.emissionBusy.set(true);
+    this.api.consultarAutorizacao(nota.id, reenviar).subscribe({ next: result => this.applyEmission(result), error: error => {
+      this.emissionBusy.set(false); this.notify(typeof error.error === 'string' ? error.error : error.error?.detail ?? 'Não foi possível confirmar o processamento. Consulte novamente a mesma nota.', 'error', true);
+    } });
   }
   private applyEmission(result: EmissaoNfeResponse): void {
     this.emittedNote.set(result); this.emissionBusy.set(false); this.saveDraft();
@@ -226,7 +224,13 @@ export class SalesComponent {
   protected readonly produtos = signal<Produto[]>([]);
   protected readonly cliente = signal<ClienteResumoResponse | null>(null);
   protected readonly itens = signal<SaleItem[]>([]);
-  protected readonly pagamentos = signal<Payment[]>([{ id: 1, forma: 'Pix', valor: 0 }]);
+  protected readonly pagamentos = signal<Payment[]>([{ id: crypto.randomUUID(), forma: '', valor: 0 }]);
+  protected readonly activePaymentLabels = signal<string[]>([]);
+  protected readonly paymentLoading = signal(true);
+  protected readonly paymentLoadError = signal(false);
+  protected readonly pixQr = signal<Record<string, { data?: PixQr; error?: string }>>({});
+  protected readonly confirmingPix = signal<string | null>(null);
+  protected readonly hasRegisteredPayment = computed(() => this.pagamentos().some(p => this.paymentLocked(p)));
   protected readonly loading = signal(true);
   protected readonly loadError = signal('');
   protected readonly message = signal('');
@@ -262,7 +266,24 @@ export class SalesComponent {
   protected readonly subtotal = computed(() => this.round(this.itens().reduce((sum, i) => sum + i.quantidade * i.preco, 0)));
   protected readonly itemDiscount = computed(() => this.round(this.itens().reduce((sum, i) => sum + i.quantidade * i.preco * i.desconto / 100, 0)));
 
-  constructor() { this.restore(); this.loadCatalog(); this.loadEnvironment(); }
+  constructor() { this.restore(); this.loadCatalog(); this.loadEnvironment(); this.loadPaymentMethods(); }
+
+  protected loadPaymentMethods(): void {
+    this.paymentLoading.set(true);
+    this.paymentLoadError.set(false);
+    this.api.listarFormasPagamento().subscribe({
+      next: methods => {
+        const active = paymentTypes.filter(t => methods.some(m => m.tipo === t.tipo && m.ativa)).map(t => t.label);
+        this.activePaymentLabels.set(active);
+        if (active.length && !this.emissionAttempted()) {
+          this.pagamentos.update(rows => rows.map(p => !p.forma && !this.paymentLocked(p) ? { ...p, forma: active[0] } : p));
+        }
+        this.paymentLoading.set(false);
+        this.pagamentos().forEach(p => this.loadPixQr(p));
+      },
+      error: () => { this.paymentLoadError.set(true); this.paymentLoading.set(false); },
+    });
+  }
 
   private loadEnvironment(): void {
     this.api.carregarAmbienteFiscal().subscribe({
@@ -300,7 +321,7 @@ export class SalesComponent {
       error: () => { this.loading.set(false); this.loadError.set('Não foi possível carregar clientes e produtos. Verifique se o backend está disponível e tente novamente.'); },
     });
   }
-  protected selectCustomer(c: ClienteResumoResponse): void { this.csosn = ''; this.retiradaNoEstabelecimento = false; this.cliente.set(c); this.customerSearch.set(''); this.editingCustomer = false; this.destination = null; this.destinationId = null; this.destinationBaseline = null; this.destinationLoadingId = null; this.destinationBusy.set(false); this.destinationError.set(''); }
+  protected selectCustomer(c: ClienteResumoResponse): void { if (this.hasRegisteredPayment() || this.confirmingPix()) return; this.csosn = ''; this.retiradaNoEstabelecimento = false; this.cliente.set(c); this.customerSearch.set(''); this.editingCustomer = false; this.destination = null; this.destinationId = null; this.destinationBaseline = null; this.destinationLoadingId = null; this.destinationBusy.set(false); this.destinationError.set(''); }
   protected focusProductSearch(): void { this.productSearchInput()?.nativeElement.focus(); }
 
   @HostListener('document:keydown', ['$event'])
@@ -346,14 +367,125 @@ export class SalesComponent {
   protected removeItem(id: number): void { this.itens.update(items => items.filter(i => i.produto.id !== id)); }
   protected itemTotal(i: SaleItem): number { return this.round(i.quantidade * i.preco * (1 - i.desconto / 100)); }
   protected total(): number { return this.round(Math.max(0, this.subtotal() - this.itemDiscount() - (this.desconto || 0) + (this.frete || 0) + (this.despesas || 0))); }
-  protected paid(): number { return this.round(this.pagamentos().reduce((sum, p) => sum + p.valor, 0)); }
-  protected balance(): number { return this.round(this.total() - this.paid()); }
-  protected addPayment(): void { this.pagamentos.update(p => [...p, { id: Date.now(), forma: 'Pix', valor: Math.max(0, this.balance()) }]); }
-  protected updatePayment(id: number, field: 'forma' | 'valor', value: string | number | null): void {
-    this.pagamentos.update(payments => payments.map(p => p.id === id ? { ...p, [field]: field === 'valor' ? Math.max(0, Number(value) || 0) : value } : p));
+  protected paid(): number {
+    return this.round(this.pagamentos().filter(p => p.pixConfirmado || this.legacyPayment(p)).reduce((sum, p) => sum + p.valor, 0));
   }
-  protected removePayment(id: number): void { this.pagamentos.update(p => p.filter(x => x.id !== id)); }
-  protected fillPayment(): void { this.pagamentos.set([{ id: Date.now(), forma: this.pagamentos()[0]?.forma ?? 'Pix', valor: this.total() }]); }
+  protected balance(): number { return this.round(this.total() - this.pagamentos().reduce((sum, p) => sum + p.valor, 0)); }
+  protected legacyPayment(p: Payment): boolean { return p.forma === 'Dinheiro' || p.forma === 'Transferência'; }
+  protected c6Payment(p: Payment): boolean {
+    return paymentTypes.some(t => t.tipo !== 'pix' && t.label === p.forma);
+  }
+  protected paymentLocked(p: Payment): boolean { return !!(p.pixPendente || p.pixConfirmado); }
+  protected addPayment(): void {
+    if (this.confirmingPix()) return;
+    const payment = { id: crypto.randomUUID(), forma: this.activePaymentLabels()[0], valor: Math.max(0, this.balance()) };
+    if (!payment.forma) return;
+    this.pagamentos.update(rows => [...rows, payment]);
+    this.loadPixQr(payment);
+  }
+  protected updatePayment(payment: Payment, change: Partial<Pick<Payment, 'forma' | 'valor'>>): void {
+    if (this.paymentLocked(payment) || this.confirmingPix()) return;
+    const updated = { ...payment, ...change };
+    if (change.valor !== undefined) updated.valor = Math.max(0, this.round(Number(change.valor) || 0));
+    if (updated.forma === payment.forma && updated.valor === payment.valor) return;
+    this.replacePayment(updated);
+    this.loadPixQr(updated);
+  }
+  protected removePayment(payment: Payment): void {
+    if (!this.paymentLocked(payment) && !this.confirmingPix()) {
+      this.pagamentos.update(rows => rows.filter(p => p.id !== payment.id));
+      this.clearPixQr(payment.id);
+    }
+  }
+  protected fillPayment(): void {
+    if (this.hasRegisteredPayment() || this.confirmingPix()) return;
+    const forma = this.pagamentos()[0]?.forma || this.activePaymentLabels()[0];
+    if (!forma) return;
+    const payment = { id: crypto.randomUUID(), forma, valor: this.total() };
+    this.pixQr.set({});
+    this.pagamentos.set([payment]);
+    this.loadPixQr(payment);
+  }
+  private replacePayment(payment: Payment): void {
+    this.pagamentos.update(rows => rows.map(p => p.id === payment.id ? payment : p));
+  }
+  private clearPixQr(id: string): void {
+    this.pixQr.update(state => {
+      const updated = { ...state };
+      delete updated[id];
+      return updated;
+    });
+  }
+  protected loadPixQr(payment: Payment): void {
+    this.clearPixQr(payment.id);
+    if (payment.forma !== 'Pix' || payment.valor <= 0 || this.paymentLocked(payment) ||
+      this.emissionAttempted() || !this.activePaymentLabels().includes('Pix')) return;
+    const set = (result: { data?: PixQr; error?: string }) => {
+      if (this.pagamentos().includes(payment)) this.pixQr.update(state => ({ ...state, [payment.id]: result }));
+    };
+    this.api.gerarQrPix(payment.id, payment.valor).subscribe({
+      next: data => set({ data }),
+      error: error => set({ error: typeof error.error === 'string' ? error.error : 'Não foi possível gerar o QR Code Pix.' }),
+    });
+  }
+  protected async confirmPix(payment: Payment): Promise<void> {
+    if (this.confirmingPix() || payment.pixConfirmado || this.emissionAttempted()) return;
+    const qr = this.pixQr()[payment.id]?.data;
+    const customer = this.cliente();
+    if (!payment.pixPendente && (!customer || !qr || this.balance() !== 0)) {
+      this.notify('Selecione o cliente e distribua o valor total da venda entre os pagamentos antes de confirmar o Pix.');
+      return;
+    }
+
+    this.confirmingPix.set(payment.id);
+    let pending = payment.pixPendente;
+    if (!pending) {
+      if (!await this.alerts.confirm(`Você recebeu ${this.currency(payment.valor)} via Pix nesta venda?`, 'Confirmar recebimento Pix?')) {
+        this.confirmingPix.set(null);
+        return;
+      }
+      pending = { pagamentoId: payment.id, vendaId: this.emissionRequestId, clienteId: customer!.id, valor: payment.valor, codigoQr: qr!.codigo };
+      this.replacePayment({ ...payment, pixPendente: pending });
+      if (!this.saveDraft()) {
+        this.replacePayment(payment);
+        this.confirmingPix.set(null);
+        return;
+      }
+    }
+    this.api.confirmarPix(pending).subscribe({
+      next: () => {
+        this.replacePayment({ ...payment, pixPendente: undefined, pixConfirmado: true });
+        this.clearPixQr(payment.id);
+        this.confirmingPix.set(null);
+        this.saveDraft();
+      },
+      error: error => {
+        if (error.status === 400) {
+          const retry = { ...payment, pixPendente: undefined };
+          this.replacePayment(retry);
+          this.saveDraft();
+          this.loadPixQr(retry);
+        }
+        this.confirmingPix.set(null);
+        this.notify(typeof error.error === 'string' ? error.error : 'Não foi possível verificar a confirmação. Use Recuperar confirmação.', 'error');
+      },
+    });
+  }
+  protected async copyPix(payload: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(payload);
+      this.notify('Código Pix copiado.', 'success');
+    } catch {
+      this.notify('Selecione o código Pix para copiá-lo.', 'info');
+    }
+  }
+  private paymentIssue(): string {
+    if (this.confirmingPix()) return 'Aguarde o registro da confirmação Pix.';
+    if (this.pagamentos().some(p => this.c6Payment(p))) return 'A integração com o C6 precisa estar disponível para concluir o pagamento com cartão ou boleto.';
+    if (this.pagamentos().some(p => p.forma === 'Pix' && !p.pixConfirmado)) return 'Confirme cada recebimento Pix antes de emitir a nota.';
+    if (this.pagamentos().some(p => !p.forma || p.valor <= 0) || !this.pagamentos().length) return 'Informe uma forma e um valor para cada pagamento.';
+    return '';
+  }
   protected currency(value: number): string { return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
   private round(value: number): number { return Math.round((value + Number.EPSILON) * 100) / 100; }
   private draft(): SaleDraft {
@@ -368,7 +500,8 @@ export class SalesComponent {
       const raw = localStorage.getItem(this.draftKey); if (!raw) return;
       const draft: SaleDraft = JSON.parse(raw);
       if (!Array.isArray(draft.itens) || !Array.isArray(draft.pagamentos)) return;
-      this.cliente.set(draft.cliente); this.itens.set(draft.itens); this.pagamentos.set(draft.pagamentos);
+      this.cliente.set(draft.cliente); this.itens.set(draft.itens);
+      this.pagamentos.set(draft.pagamentos.map(p => typeof p.id === 'string' ? p : { ...p, id: crypto.randomUUID() }));
       this.tipo = draft.tipo; this.vendedor = draft.vendedor; this.emitir = draft.emitir;
       this.modelo = draft.modelo; this.finalidade = draft.finalidade; this.natureza = draft.natureza;
       this.csosn = draft.csosn ?? '';
@@ -388,19 +521,22 @@ export class SalesComponent {
   }
   protected async clear(): Promise<void> {
     if (this.clearing) return;
+    if (this.confirmingPix()) { this.notify('Aguarde o registro da confirmação Pix.'); return; }
     if (this.emissionBusy() || this.emissionAttempted() && !this.emittedNote()) { this.notify('Recupere a tentativa para confirmar seu registro antes de iniciar outra venda.'); return; }
     this.clearing = true;
     const registered = this.emittedNote();
     try {
       if ((this.itens().length || this.cliente()) && !await this.alerts.confirm(registered
         ? `A NF-e ${registered.numero} continuará no menu NF-e para consulta e validação. Iniciar uma nova venda mantém o registro e a baixa do estoque.`
+        : this.hasRegisteredPayment() ? 'Limpar o rascunho desta venda com Pix? O recebimento no banco continua registrado.'
         : 'Limpar a venda e excluir o rascunho salvo?', registered ? 'Iniciar nova venda?' : 'Limpar venda?')) return;
     } finally { this.clearing = false; }
     if (this.emissionBusy()) return;
     try { localStorage.removeItem(this.draftKey); } catch { this.notify('Não foi possível excluir o rascunho. A venda foi preservada; verifique o armazenamento do navegador.', 'error'); return; }
     this.closeReview(); this.vendaOrigemId = undefined; this.showOptions = false; this.reviewStep.set(0);
     this.emissionAttempted.set(false); this.emissionPayload = null; this.emittedNote.set(null); this.emissionRequestId = crypto.randomUUID(); this.fiscalMessage.set('');
-    this.cliente.set(null); this.itens.set([]); this.pagamentos.set([{ id: 1, forma: 'Pix', valor: 0 }]);
+    this.cliente.set(null); this.itens.set([]); this.pixQr.set({});
+    this.pagamentos.set([{ id: crypto.randomUUID(), forma: this.activePaymentLabels()[0] ?? '', valor: 0 }]);
     this.csosn = ''; this.retiradaNoEstabelecimento = false; this.destination = null; this.destinationId = null; this.destinationBaseline = null; this.destinationLoadingId = null; this.destinationBusy.set(false); this.destinationError.set('');
     this.legacyCfop = undefined; this.serie = this.seriePadrao; this.natureza = NATUREZA_REVENDA;
     this.indicadorPresenca = 1; this.modalidadeFrete = 9;
@@ -414,6 +550,8 @@ export class SalesComponent {
     if (!this.itens().length) { this.notify('Adicione pelo menos um produto à venda.', 'info', false); return; }
     if (this.desconto < 0 || this.frete < 0 || this.despesas < 0 || this.desconto > this.subtotal() - this.itemDiscount()) { this.notify('Revise os descontos, frete e despesas da venda.', 'info', false); return; }
     if (this.balance() !== 0) { this.notify('O valor dos pagamentos deve ser igual ao total da venda.', 'info', false); return; }
+    const paymentIssue = this.emitir && !this.emissionPayload ? this.paymentIssue() : '';
+    if (paymentIssue) { this.notify(paymentIssue, 'info', false); return; }
     if (this.emitir && (!/^\d{1,3}$/.test(this.serie) || Number(this.serie) > 889 || !this.natureza.trim())) { this.notify('Informe a natureza da operação e uma série entre 0 e 889.', 'info', false); return; }
     if (this.saveDraft()) {
       this.message.set('');

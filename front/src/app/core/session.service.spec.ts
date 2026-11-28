@@ -4,7 +4,6 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { firstValueFrom, Observable } from 'rxjs';
 import { TEST_SESSION } from '../../testing/session.fixture';
-import { FiscalCertificateService } from './fiscal-certificate.service';
 import { companySessionGuard, SessionService, sessionInterceptor } from './session.service';
 
 describe('Hub session and company isolation', () => {
@@ -49,31 +48,25 @@ describe('Hub session and company isolation', () => {
     const external = http.expectOne('https://external.example.test/api/documentos'); expect(external.request.headers.has('X-Parts-CSRF')).toBe(false); external.flush({});
   });
 
-  it('isolates certificates, tax settings and drafts for company A, company B and another user', () => {
-    const certificate = TestBed.inject(FiscalCertificateService);
-    const a1 = { fileName: 'a.pfx', base64: 'test-only', password: 'test-only', uf: 'RS' as const, environment: 'homologacao' as const };
+  it('isolates drafts for company A, company B and another user', () => {
     service.session.set(TEST_SESSION);
-    certificate.save(a1);
     const draftA = service.storageKey('venda:rascunho');
     localStorage.setItem(draftA, 'rascunho-A');
     service.session.set({ ...TEST_SESSION, empresa: { ...TEST_SESSION.empresa!, id: 2, nome: 'Empresa B', hubTenantId: 'central-2' } });
-    expect(certificate.load()).toBeNull(); expect(localStorage.getItem(service.storageKey('venda:rascunho'))).toBeNull();
+    expect(localStorage.getItem(service.storageKey('venda:rascunho'))).toBeNull();
     service.session.set({ ...TEST_SESSION, usuario: { ...TEST_SESSION.usuario!, sujeito: 'central-99' } });
-    expect(certificate.load()).toBeNull();
+    expect(localStorage.getItem(service.storageKey('venda:rascunho'))).toBeNull();
     service.session.set(TEST_SESSION);
-    expect(certificate.load()?.fileName).toBe('a.pfx'); expect(localStorage.getItem(service.storageKey('venda:rascunho'))).toBe('rascunho-A');
+    expect(localStorage.getItem(service.storageKey('venda:rascunho'))).toBe('rascunho-A');
   });
 
-  it('accepts existing A1 certificates with either fiscal environment', () => {
-    service.session.set(TEST_SESSION);
-    const certificate = TestBed.inject(FiscalCertificateService);
-    certificate.save({ fileName: 'a.pfx', base64: 'test-only', password: 'test-only', uf: 'RS', environment: 'producao' });
-    expect(certificate.load()?.environment).toBe('producao');
-  });
-  it('does not reuse the unscoped legacy company-1 certificate', () => {
+  it('removes legacy certificates from browser storage when starting a session', () => {
     localStorage.setItem('uniflow:certificado:empresa-1', JSON.stringify({ fileName: 'legacy.pfx' }));
-    service.session.set(TEST_SESSION);
-    expect(TestBed.inject(FiscalCertificateService).load()).toBeNull();
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    service = TestBed.inject(SessionService);
+    http = TestBed.inject(HttpTestingController);
+    expect(localStorage.getItem('uniflow:certificado:empresa-1')).toBeNull();
   });
 
   it('ends the local session through the protected API and clears the active identity', () => {

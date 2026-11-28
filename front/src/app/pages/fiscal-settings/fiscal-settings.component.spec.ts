@@ -1,7 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { FiscalCertificateService } from '../../core/fiscal-certificate.service';
 import { SessionService } from '../../core/session.service';
 import { sessionStub } from '../../../testing/session.fixture';
 import { environment } from '../../../environments/environment';
@@ -13,6 +12,8 @@ describe('Fiscal settings database persistence', () => {
   let http: HttpTestingController;
   let element: HTMLElement;
   const url = `${environment.apiUrl}/fiscal/tributacao`;
+  const certificateUrl = `${environment.apiUrl}/fiscal/certificado`;
+  const certificate = { nomeArquivo: 'test.pfx', validade: '2035-01-01T00:00:00Z' };
   const issuer = { cnpj: '12345678000195', dados: { razaoSocial: 'Empresa de teste', inscricaoEstadual: '2243658790', logradouro: 'Rua de teste', numero: '100', complemento: '', bairro: 'Centro', municipio: 'Porto Alegre', codigoMunicipio: '4314902', uf: 'RS', cep: '90000000', serie: 1, proximoNumero: 1 } };
   const settings = { regime: '1', icmsCode: '101', pisCode: '49', cofinsCode: '49', icmsRate: null, pisRate: 1.2345, cofinsRate: 0 };
 
@@ -23,9 +24,9 @@ describe('Fiscal settings database persistence', () => {
       providers: [provideHttpClient(), provideHttpClientTesting(), { provide: SessionService, useFactory: sessionStub }],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
-    TestBed.inject(FiscalCertificateService).save({ fileName: 'test.pfx', base64: 'test-only', password: 'test-only', uf: 'RS', environment: 'homologacao' });
     fixture = TestBed.createComponent(FiscalSettingsComponent);
     element = fixture.nativeElement;
+    http.expectOne(certificateUrl).flush(certificate);
     http.expectOne(`${environment.apiUrl}/fiscal/emitente`).flush(issuer);
     http.expectOne(`${environment.apiUrl}/fiscal/ambiente`).flush({ environment: 'homologacao', emissaoDisponivel: false });
     fixture.detectChanges();
@@ -44,7 +45,6 @@ describe('Fiscal settings database persistence', () => {
 
   it('persists production through the API without changing the existing certificate', async () => {
     http.expectOne(url).flush(settings); fixture.detectChanges(); await fixture.whenStable();
-    const before = TestBed.inject(FiscalCertificateService).load();
     await selectProduction();
     const save = http.expectOne(`${environment.apiUrl}/fiscal/ambiente`);
     expect(save.request.method).toBe('PUT');
@@ -52,7 +52,8 @@ describe('Fiscal settings database persistence', () => {
     save.flush({ environment: 'producao', emissaoDisponivel: false }); fixture.detectChanges();
     expect(element.querySelector('.certificate-details')!.textContent).toContain('Produção');
     expect(element.querySelector('.certificate-details')!.textContent).not.toContain('Homologação');
-    expect(TestBed.inject(FiscalCertificateService).load()).toEqual(before);
+    expect(element.querySelector('.certificate-details')!.textContent).toContain(certificate.nomeArquivo);
+    http.expectNone(certificateUrl);
     expect(element.textContent).toContain('Ambiente fiscal salvo no banco');
   });
 
@@ -80,6 +81,7 @@ describe('Fiscal settings database persistence', () => {
   it('allows retrying a failed environment load without pretending an environment is selected', async () => {
     http.expectOne(url).flush(settings);
     fixture.destroy(); fixture = TestBed.createComponent(FiscalSettingsComponent); element = fixture.nativeElement; fixture.detectChanges();
+    http.expectOne(certificateUrl).flush(certificate);
     http.expectOne(url).flush(settings);
     http.expectOne(`${environment.apiUrl}/fiscal/ambiente`).flush({}, { status: 500, statusText: 'Error' });
     fixture.detectChanges();

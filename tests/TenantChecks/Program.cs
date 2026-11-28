@@ -10,6 +10,7 @@ using back.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -34,6 +35,8 @@ builder.Services.AddScoped<TenantActionFilter>();
 builder.Services.AddDbContext<AppDbContext>(b => b.UseInMemoryDatabase("tenant-checks", root));
 builder.Services.AddSingleton(new HubAuthSettings(new ConfigurationBuilder().Build(), builder.Environment));
 builder.Services.AddScoped<SefazEventosService>();
+builder.Services.AddScoped<CertificadoFiscalService>();
+builder.Services.AddSingleton<IDataProtectionProvider, EphemeralDataProtectionProvider>();
 builder.Services.AddScoped<SefazTransporte>();
 builder.Services.AddScoped<NfeAutorizacaoService>();
 builder.Services.AddScoped<EmpresaLogoService>();
@@ -130,6 +133,49 @@ for (var tenantId = 1; tenantId <= 2; tenantId++)
     }
     client.DefaultRequestHeaders.Remove("X-Parts-CSRF");
     client.DefaultRequestHeaders.Add("X-Parts-CSRF", session.GetProperty("csrfToken").GetString());
+    const string certificateUrl = "/api/fiscal/certificado";
+    Check((await client.GetAsync(certificateUrl)).StatusCode == HttpStatusCode.NoContent, "A conta começou com certificado indevido.");
+    using (var certificado = NfeFixtures.Certificate(tenantId == 1 ? "11111111000111" : "22222222000122"))
+    using (var upload = new MultipartFormDataContent())
+    {
+        upload.Add(new ByteArrayContent(certificado.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx, "fixture")),
+            "arquivo", "autoparts-fixture.pfx");
+        upload.Add(new StringContent("fixture"), "password");
+        using var result = await client.PutAsync(certificateUrl, upload);
+        Check(result.StatusCode == HttpStatusCode.OK, "Não salvou certificado pelo formulário autenticado: " + result.StatusCode);
+    }
+    using (var result = await client.GetAsync(certificateUrl))
+    {
+        var metadata = await result.Content.ReadFromJsonAsync<JsonElement>();
+        Check(result.Headers.CacheControl?.NoStore == true && metadata.GetProperty("nomeArquivo").GetString() == "autoparts-fixture.pfx" &&
+            metadata.EnumerateObject().Select(p => p.Name).Order().SequenceEqual(["nomeArquivo", "validade"]),
+            "A consulta de certificado retornou dados além dos metadados ou permitiu cache.");
+    }
+    using (var novaSessao = app.GetTestClient())
+    {
+        novaSessao.DefaultRequestHeaders.Add("Test-Company", tenantId.ToString());
+        var certificadoAoVoltar = await novaSessao.GetFromJsonAsync<CertificadoFiscalResponse>(certificateUrl);
+        Check(certificadoAoVoltar?.NomeArquivo == "autoparts-fixture.pfx", "Uma nova sessão não recuperou o certificado salvo.");
+    }
+    Check((await client.DeleteAsync(certificateUrl)).StatusCode == HttpStatusCode.NoContent &&
+        (await client.GetAsync(certificateUrl)).StatusCode == HttpStatusCode.NoContent, "A remoção não persistiu.");
+    var logoUrl = $"/api/documentos/empresas/{tenantId}/marcas/logos";
+    using (var invalidLogo = new MultipartFormDataContent())
+    {
+        var file = new StringContent("arquivo de texto");
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+        invalidLogo.Add(file, "arquivo", "logo.png");
+        Check((await client.PostAsync(logoUrl, invalidLogo)).StatusCode == HttpStatusCode.BadRequest, "Upload confiou apenas no MIME declarado.");
+    }
+    using (var validLogo = new MultipartFormDataContent())
+    {
+        var image = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6aX2bkAAAAASUVORK5CYII=");
+        validLogo.Add(new ByteArrayContent(image), "arquivo", "logo.txt");
+        using var response = await client.PostAsync(logoUrl, validLogo);
+        var logo = await response.Content.ReadFromJsonAsync<DocumentoUploadResponse>();
+        Check(response.IsSuccessStatusCode && logo?.ContentType == "image/png" && logo.Key.EndsWith(".png"),
+            "Upload não determinou o tipo e a extensão pelo conteúdo da imagem.");
+    }
     const string municipiosUrl = "/api/municipios";
     var municipios = await client.GetFromJsonAsync<MunicipioResponse[]>(municipiosUrl) ?? [];
     Check(municipios.Length == 5571 && municipios.Select(m => m.Uf).Distinct().Count() == 27 &&
@@ -485,6 +531,7 @@ sealed class ChecksAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> o
 
 sealed class ChecksStorage : ICloudflareR2StorageService
 {
-    public Task<StoredDocument> UploadAsync(long tenantId, string category, IFormFile file, CancellationToken token) => throw new Exception("Upload externo nao deve ocorrer neste teste.");
+    public Task<StoredDocument> UploadAsync(long tenantId, string category, IFormFile file, string contentType, string extension, CancellationToken token) =>
+        Task.FromResult(new StoredDocument($"empresas/{tenantId}/{category}/fixture{extension}", "/fixture", contentType, file.Length));
     public Task<DownloadedDocument?> DownloadAsync(long tenantId, string key, CancellationToken token) => Task.FromResult<DownloadedDocument?>(null);
 }

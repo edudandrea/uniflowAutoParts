@@ -8,7 +8,7 @@ namespace back.Services;
 
 public interface ICloudflareR2StorageService
 {
-    Task<StoredDocument> UploadAsync(long tenantId, string category, IFormFile file, CancellationToken cancellationToken);
+    Task<StoredDocument> UploadAsync(long tenantId, string category, IFormFile file, string contentType, string extension, CancellationToken cancellationToken);
     Task<DownloadedDocument?> DownloadAsync(long tenantId, string key, CancellationToken cancellationToken);
 }
 
@@ -63,7 +63,7 @@ public class CloudflareR2StorageService : ICloudflareR2StorageService
         client = new AmazonS3Client(credentials, config);
     }
 
-    public async Task<StoredDocument> UploadAsync(long tenantId, string category, IFormFile file, CancellationToken cancellationToken)
+    public async Task<StoredDocument> UploadAsync(long tenantId, string category, IFormFile file, string contentType, string extension, CancellationToken cancellationToken)
     {
         if (tenantId <= 0)
         {
@@ -75,13 +75,9 @@ public class CloudflareR2StorageService : ICloudflareR2StorageService
             throw new ArgumentException("Arquivo vazio.", nameof(file));
         }
 
-        var extension = Path.GetExtension(file.FileName);
-        var safeExtension = string.IsNullOrWhiteSpace(extension) ? "" : extension.ToLowerInvariant();
         var safeCategory = SanitizePath(category);
         var folderPrefix = $"empresas/{tenantId}";
-        var key = $"{folderPrefix}/{safeCategory}/{DateTime.UtcNow:yyyy/MM}/{Guid.NewGuid():N}{safeExtension}";
-
-        await EnsureCompanyFolderAsync(folderPrefix, cancellationToken);
+        var key = $"{folderPrefix}/{safeCategory}/{DateTime.UtcNow:yyyy/MM}/{Guid.NewGuid():N}{extension}";
 
         await using var stream = file.OpenReadStream();
         var request = new PutObjectRequest
@@ -89,7 +85,7 @@ public class CloudflareR2StorageService : ICloudflareR2StorageService
             BucketName = options.BucketName,
             Key = key,
             InputStream = stream,
-            ContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType
+            ContentType = contentType
         };
 
         await client.PutObjectAsync(request, cancellationToken);
@@ -100,7 +96,9 @@ public class CloudflareR2StorageService : ICloudflareR2StorageService
     public async Task<DownloadedDocument?> DownloadAsync(long tenantId, string key, CancellationToken cancellationToken)
     {
         var expectedPrefix = $"empresas/{tenantId}/";
-        if (tenantId <= 0 || string.IsNullOrWhiteSpace(key) || !key.StartsWith(expectedPrefix, StringComparison.Ordinal))
+        if (tenantId <= 0 || string.IsNullOrWhiteSpace(key) || key.Length > 1024 ||
+            !key.StartsWith(expectedPrefix, StringComparison.Ordinal) ||
+            key.Contains('\\') || key.Any(char.IsControl) || key.Split('/').Any(part => part is "" or "." or ".."))
         {
             return null;
         }
@@ -114,20 +112,6 @@ public class CloudflareR2StorageService : ICloudflareR2StorageService
         {
             return null;
         }
-    }
-
-    private async Task EnsureCompanyFolderAsync(string folderPrefix, CancellationToken cancellationToken)
-    {
-        var markerKey = $"{folderPrefix}/.keep";
-        var request = new PutObjectRequest
-        {
-            BucketName = options.BucketName,
-            Key = markerKey,
-            ContentBody = "",
-            ContentType = "text/plain"
-        };
-
-        await client.PutObjectAsync(request, cancellationToken);
     }
 
     private static string SanitizePath(string value)

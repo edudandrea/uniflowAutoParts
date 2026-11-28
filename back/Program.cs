@@ -12,7 +12,9 @@ builder.Services.AddControllers(options =>
     options.Filters.Add<CsrfValidationFilter>();
 });
 builder.Services.AddOpenApi();
+builder.Services.AddProblemDetails();
 builder.Services.AddScoped<SefazEventosService>();
+builder.Services.AddScoped<CertificadoFiscalService>();
 builder.Services.AddScoped<SefazTransporte>();
 builder.Services.AddScoped<NfeAutorizacaoService>();
 builder.Services.AddScoped<EmpresaLogoService>();
@@ -57,6 +59,7 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+if (!app.Environment.IsDevelopment()) app.UseExceptionHandler();
 
 // Cria o banco, se necessário, e aplica apenas as migrations pendentes.
 // A API só aceita requisições depois que o esquema estiver atualizado.
@@ -88,6 +91,19 @@ if (app.Environment.IsDevelopment())
 // Em outras hospedagens, configure HTTPS conforme
 // o proxy e os forwarded headers utilizados.
 
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api"))
+    {
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            return Task.CompletedTask;
+        });
+    }
+    await next();
+});
 app.UseCors("FrontendPolicy");
 
 // A origem publica configurada evita confiar em headers de proxy enviados pelo cliente.

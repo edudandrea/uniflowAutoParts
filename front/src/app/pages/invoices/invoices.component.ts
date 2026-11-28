@@ -9,7 +9,6 @@ import { Subject, catchError, of, switchMap, tap } from 'rxjs';
 
 import { ApiService } from '../../core/api.service';
 import { EmissaoNfeResponse, NotaFiscal, NotaFiscalEventoHistorico, NotaFiscalFiltros, NotaFiscalListaResponse } from '../../core/app-models';
-import { FiscalCertificateService } from '../../core/fiscal-certificate.service';
 import { AppIconComponent } from '../../shared/app-icon/app-icon.component';
 
 const emptyFilters = (): NotaFiscalFiltros => ({
@@ -27,7 +26,6 @@ export class InvoicesComponent implements OnInit {
   private notify(text: string, icon: 'info' | 'success' | 'error' = 'info'): void { this.alerts.notify(text, icon); }
   private readonly api = inject(ApiService);
   private readonly session = inject(SessionService);
-  private readonly certificates = inject(FiscalCertificateService);
   private readonly destroyRef = inject(DestroyRef);
   private get tenantId(): number { return this.session.empresaId; }
   private readonly requests = new Subject<{ pagina: number; filtros: NotaFiscalFiltros }>();
@@ -135,31 +133,22 @@ export class InvoicesComponent implements OnInit {
       this.eventError.set(`Informe um texto entre 15 e ${max} caracteres.`); this.notify(`Informe um texto entre 15 e ${max} caracteres.`, 'error');
       return;
     }
-    try {
-      const certificate = this.certificates.load();
-      if (!certificate) {
-        this.eventError.set('Cadastre o certificado A1 em Configuracoes > Certificado e Tributacoes.'); this.notify('Cadastre o certificado A1 em Configuracoes > Certificado e Tributacoes.', 'error');
-        return;
-      }
-      this.busy.set(true);
-      this.eventError.set('');
-      this.api.registrarEventoFiscal(this.tenantId, event.nota.id, event.acao, texto, certificate, this.noCirculation)
-        .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-          next: (result) => {
-            this.busy.set(false);
-            this.closeEvent();
-            this.message.set(`${result.motivo} Protocolo: ${result.protocolo}.`); this.notify(`${result.motivo} Protocolo: ${result.protocolo}.`, 'success');
-            this.loadPage(this.page());
-          },
-          error: (error: HttpErrorResponse) => {
-            this.busy.set(false);
-            this.eventError.set(this.errorMessage(error, 'Nao foi possivel confirmar o evento na SEFAZ.')); this.notify(this.errorMessage(error, 'Nao foi possivel confirmar o evento na SEFAZ.'), 'error');
-            this.loadPage(this.page());
-          },
-        });
-    } catch {
-      this.eventError.set('Certificado salvo invalido. Cadastre novamente nas configuracoes.'); this.notify('Certificado salvo invalido. Cadastre novamente nas configuracoes.', 'error');
-    }
+    this.busy.set(true);
+    this.eventError.set('');
+    this.api.registrarEventoFiscal(this.tenantId, event.nota.id, event.acao, texto, this.noCirculation)
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (result) => {
+          this.busy.set(false);
+          this.closeEvent();
+          this.message.set(`${result.motivo} Protocolo: ${result.protocolo}.`); this.notify(`${result.motivo} Protocolo: ${result.protocolo}.`, 'success');
+          this.loadPage(this.page());
+        },
+        error: (error: HttpErrorResponse) => {
+          this.busy.set(false);
+          this.eventError.set(this.errorMessage(error, 'Nao foi possivel confirmar o evento na SEFAZ.')); this.notify(this.errorMessage(error, 'Nao foi possivel confirmar o evento na SEFAZ.'), 'error');
+          this.loadPage(this.page());
+        },
+      });
   }
 
   protected showHistory(nota: NotaFiscal): void {
@@ -195,23 +184,19 @@ export class InvoicesComponent implements OnInit {
 
   protected consult(nota: NotaFiscal): void {
     if (this.consulting() || this.resending()) return;
-    try {
-      const certificate = this.certificates.load();
-      if (!certificate) { this.message.set('Cadastre o certificado A1 nas configuracoes para consultar a SEFAZ.'); this.notify('Cadastre o certificado A1 nas configuracoes para consultar a SEFAZ.', 'info'); return; }
-      this.consulting.set(nota.id);
-      this.api.consultarNotaFiscal(this.tenantId, nota.id, certificate).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: (result) => {
-          this.consulting.set(null);
-          this.message.set(`SEFAZ ${result.codigo}: ${result.motivo}.${result.pendente ? ' Existe evento ainda sem confirmacao; novos envios permanecem bloqueados.' : ''}`);
-          this.notify(this.message(), result.situacao === 'Autorizada' || result.situacao === 'Cancelada' ? 'success' : result.situacao === 'Rejeitada' ? 'error' : 'info');
-          this.loadPage(this.page());
-        },
-        error: (error: HttpErrorResponse) => {
-          this.consulting.set(null);
-          this.message.set(this.errorMessage(error, 'Nao foi possivel consultar a SEFAZ.')); this.notify(this.errorMessage(error, 'Nao foi possivel consultar a SEFAZ.'), 'error');
-        },
-      });
-    } catch { this.message.set('Certificado salvo invalido. Cadastre novamente nas configuracoes.'); this.notify('Certificado salvo invalido. Cadastre novamente nas configuracoes.', 'error'); }
+    this.consulting.set(nota.id);
+    this.api.consultarNotaFiscal(this.tenantId, nota.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        this.consulting.set(null);
+        this.message.set(`SEFAZ ${result.codigo}: ${result.motivo}.${result.pendente ? ' Existe evento ainda sem confirmacao; novos envios permanecem bloqueados.' : ''}`);
+        this.notify(this.message(), result.situacao === 'Autorizada' || result.situacao === 'Cancelada' ? 'success' : result.situacao === 'Rejeitada' ? 'error' : 'info');
+        this.loadPage(this.page());
+      },
+      error: (error: HttpErrorResponse) => {
+        this.consulting.set(null);
+        this.message.set(this.errorMessage(error, 'Nao foi possivel consultar a SEFAZ.')); this.notify(this.errorMessage(error, 'Nao foi possivel consultar a SEFAZ.'), 'error');
+      },
+    });
   }
 
   protected openResend(nota: NotaFiscal): void {
@@ -227,22 +212,18 @@ export class InvoicesComponent implements OnInit {
   protected submitResend(): void {
     const nota = this.resendNote();
     if (!nota?.podeReenviar || this.resending() || this.resendResult()) return;
-    try {
-      const certificate = this.certificates.load();
-      if (!certificate) { this.resendError.set('Cadastre o certificado A1 nas configurações antes de reenviar.'); this.notify('Cadastre o certificado A1 nas configurações antes de reenviar.', 'error'); return; }
-      this.resending.set(true); this.resendError.set('');
-      this.api.consultarAutorizacao(nota.id, certificate, true).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: result => {
-          this.resending.set(false); this.resendResult.set(result);
-          this.message.set('NF-e ' + result.numero + ' · SEFAZ ' + (result.codigo || 'sem confirmação') + ': ' + result.motivo); this.notify('NF-e ' + result.numero + ' · SEFAZ ' + (result.codigo || 'sem confirmação') + ': ' + result.motivo, result.situacao === 'Autorizada' || result.situacao === 'Cancelada' ? 'success' : result.situacao === 'Rejeitada' ? 'error' : 'info');
-          this.loadPage(this.page());
-        },
-        error: (error: HttpErrorResponse) => {
-          this.resending.set(false); this.resendError.set(this.errorMessage(error, 'Não foi possível confirmar o reenvio. Consulte a mesma nota antes de tentar novamente.')); this.notify(this.errorMessage(error, 'Não foi possível confirmar o reenvio. Consulte a mesma nota antes de tentar novamente.'), 'error');
-          this.loadPage(this.page());
-        },
-      });
-    } catch { this.resending.set(false); this.resendError.set('Certificado salvo inválido. Cadastre novamente nas configurações.'); this.notify('Certificado salvo inválido. Cadastre novamente nas configurações.', 'error'); }
+    this.resending.set(true); this.resendError.set('');
+    this.api.consultarAutorizacao(nota.id, true).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: result => {
+        this.resending.set(false); this.resendResult.set(result);
+        this.message.set('NF-e ' + result.numero + ' · SEFAZ ' + (result.codigo || 'sem confirmação') + ': ' + result.motivo); this.notify('NF-e ' + result.numero + ' · SEFAZ ' + (result.codigo || 'sem confirmação') + ': ' + result.motivo, result.situacao === 'Autorizada' || result.situacao === 'Cancelada' ? 'success' : result.situacao === 'Rejeitada' ? 'error' : 'info');
+        this.loadPage(this.page());
+      },
+      error: (error: HttpErrorResponse) => {
+        this.resending.set(false); this.resendError.set(this.errorMessage(error, 'Não foi possível confirmar o reenvio. Consulte a mesma nota antes de tentar novamente.')); this.notify(this.errorMessage(error, 'Não foi possível confirmar o reenvio. Consulte a mesma nota antes de tentar novamente.'), 'error');
+        this.loadPage(this.page());
+      },
+    });
   }
 
   protected exportPage(): void {

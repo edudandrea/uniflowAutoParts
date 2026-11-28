@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { FiscalCertificateService, FiscalTaxSettings, FiscalEnvironment } from '../../core/fiscal-certificate.service';
+import { FiscalCertificateStatus, FiscalTaxSettings, FiscalEnvironment } from '../../core/fiscal-certificate.service';
 import { EmitenteFiscalData } from '../../core/app-models';
 import { ApiService } from '../../core/api.service';
 import { AppIconComponent } from '../../shared/app-icon/app-icon.component';
@@ -12,10 +12,10 @@ import { AppIconComponent } from '../../shared/app-icon/app-icon.component';
   styleUrl: './fiscal-settings.component.scss',
 })
 export class FiscalSettingsComponent {
-  private readonly store = inject(FiscalCertificateService);
   private readonly api = inject(ApiService);
   protected readonly message = signal('');
   protected readonly busy = signal(false);
+  protected readonly certificateLoaded = signal(false);
   protected readonly savedName = signal('');
   protected readonly activeTab = signal<'all' | 'certificate' | 'tax'>('all');
   protected readonly showUpload = signal(false);
@@ -92,16 +92,36 @@ export class FiscalSettingsComponent {
     });
   }
   constructor() {
-    try {
-      const certificate = this.store.load();
-      this.savedName.set(certificate?.fileName ?? '');
-      this.validUntil.set(certificate?.validUntil ?? '');
-      this.showUpload.set(!certificate);
-    }
-    catch { this.message.set('Não foi possível ler o certificado salvo. Cadastre novamente.'); }
+    this.loadCertificate();
     this.loadTax(false);
     this.loadEnvironment();
     this.loadIssuer();
+  }
+
+  protected loadCertificate(): void {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.message.set('');
+    this.api.carregarCertificado().subscribe({
+      next: certificate => {
+        this.applyCertificate(certificate);
+        this.certificateLoaded.set(true);
+        this.busy.set(false);
+      },
+      error: () => {
+        this.message.set('Não foi possível consultar o certificado salvo.');
+        this.busy.set(false);
+      },
+    });
+  }
+
+  private applyCertificate(certificate: FiscalCertificateStatus | null): void {
+    this.savedName.set(certificate?.nomeArquivo ?? '');
+    this.validUntil.set(certificate?.validade ?? '');
+    this.showUpload.set(!certificate);
+    this.password = '';
+    this.file = null;
+    if (this.fileInput) this.fileInput.value = '';
   }
 
   protected restoreTax(): void {
@@ -127,6 +147,7 @@ export class FiscalSettingsComponent {
   }
 
   protected certificateStatus(): string {
+    if (!this.certificateLoaded()) return this.busy() ? 'Consultando certificado' : 'Status indisponível';
     if (!this.savedName()) return 'Não configurado';
     if (!this.validUntil()) return 'Certificado cadastrado';
     return new Date(this.validUntil()).getTime() > Date.now() ? 'Configurado e válido' : 'Certificado vencido';
@@ -168,56 +189,39 @@ export class FiscalSettingsComponent {
     this.message.set('');
   }
 
-  protected async save(): Promise<void> {
-    if (this.busy()) return;
+  protected save(): void {
+    if (this.busy() || !this.certificateLoaded()) return;
     const file = this.file;
-    if (!file || !/\.(pfx|p12)$/i.test(file.name) || file.size > 1024 * 1024 || file.size === 0) {
+    if (!file || !/\.(pfx|p12)$/i.test(file.name) || file.size > 1_000_000 || file.size === 0) {
       this.message.set('Selecione um certificado A1 .pfx ou .p12 de até 1 MB.'); return;
     }
     if (!this.password) { this.message.set('Informe a senha do certificado.'); return; }
     this.busy.set(true); this.message.set('');
-    try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      let binary = '';
-      for (const byte of bytes) binary += String.fromCharCode(byte);
-      const certificate = { fileName: file.name, base64: btoa(binary), password: this.password, uf: 'RS' as const, environment: this.savedEnvironment() ?? this.environmentChoice() };
-      this.api.validarCertificado(certificate).subscribe({
-        next: result => {
-          try {
-            this.store.save({ ...certificate, validUntil: result.validade });
-            this.validUntil.set(result.validade);
-            this.showUpload.set(false);
-            this.savedName.set(file.name);
-            this.password = ''; this.file = null;
-            if (this.fileInput) this.fileInput.value = '';
-            this.message.set(`Certificado validado e salvo neste navegador. Válido até ${new Date(result.validade).toLocaleDateString('pt-BR')}.`);
-          } catch { this.message.set('Não foi possível salvar. Verifique o armazenamento do navegador.'); }
-          this.busy.set(false);
-        },
-        error: error => { this.message.set(error.error?.detail ?? 'Não foi possível validar o certificado. Verifique o backend e tente novamente.'); this.busy.set(false); },
-      });
-    } catch { this.message.set('Não foi possível ler o arquivo.'); this.busy.set(false); }
+    this.api.salvarCertificado(file, this.password).subscribe({
+      next: result => {
+        this.applyCertificate(result);
+        this.message.set(`Certificado salvo. Válido até ${this.certificateExpiry()}.`);
+        this.busy.set(false);
+      },
+      error: error => { this.message.set(typeof error.error === 'string' ? error.error : error.error?.detail ?? 'Não foi possível salvar o certificado.'); this.busy.set(false); },
+    });
   }
 
   protected remove(): void {
-    try {
-      this.store.remove(); this.savedName.set(''); this.validUntil.set(''); this.password = ''; this.file = null;
-      if (this.fileInput) this.fileInput.value = '';
-      this.showUpload.set(true); this.message.set('Certificado e senha removidos deste navegador.');
-    }
-    catch { this.message.set('Não foi possível remover o certificado.'); }
+    if (this.busy() || !this.savedName()) return;
+    this.busy.set(true);
+    this.api.removerCertificado().subscribe({
+      next: () => { this.applyCertificate(null); this.message.set('Certificado removido.'); this.busy.set(false); },
+      error: () => { this.message.set('Não foi possível remover o certificado.'); this.busy.set(false); },
+    });
   }
 
   protected testConnection(): void {
     if (this.busy() || this.environmentBusy() || !this.savedEnvironment() || this.environmentChoice() !== this.savedEnvironment()) return;
-    try {
-      const certificate = this.store.load();
-      if (!certificate) { this.message.set('Cadastre um certificado antes de testar a conexão.'); return; }
-      this.busy.set(true);
-      this.api.consultarStatusSefaz(certificate).subscribe({
-        next: result => { this.message.set(`SEFAZ/RS · ${this.environmentLabel(result.ambiente)}: ${result.codigo} — ${result.motivo}. Esta consulta não emite nota fiscal.`); this.busy.set(false); },
-        error: error => { this.message.set(error.error?.detail ?? 'Não foi possível consultar a SEFAZ/RS.'); this.busy.set(false); },
-      });
-    } catch { this.message.set('Não foi possível ler o certificado salvo. Cadastre novamente.'); }
+    this.busy.set(true);
+    this.api.consultarStatusSefaz().subscribe({
+      next: result => { this.message.set(`SEFAZ/RS · ${this.environmentLabel(result.ambiente)}: ${result.codigo} — ${result.motivo}. Esta consulta não emite nota fiscal.`); this.busy.set(false); },
+      error: error => { this.message.set(error.error?.detail ?? 'Não foi possível consultar a SEFAZ/RS.'); this.busy.set(false); },
+    });
   }
 }

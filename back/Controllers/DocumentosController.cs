@@ -10,7 +10,7 @@ public class DocumentosController(ICloudflareR2StorageService storage) : Control
     private const long MaxLogoBytes = 5 * 1024 * 1024;
 
     [HttpPost("empresas/{tenantId:long}/marcas/logos")]
-    [RequestSizeLimit(MaxLogoBytes)]
+    [RequestSizeLimit(MaxLogoBytes + 64 * 1024)]
     public async Task<ActionResult<DocumentoUploadResponse>> UploadLogoMarca(
         long tenantId,
         IFormFile arquivo,
@@ -31,12 +31,14 @@ public class DocumentosController(ICloudflareR2StorageService storage) : Control
             return BadRequest("A logo deve ter no maximo 5 MB.");
         }
 
-        if (!arquivo.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-        {
-            return BadRequest("Selecione um arquivo de imagem.");
-        }
+        var header = new byte[12];
+        int read;
+        await using (var content = arquivo.OpenReadStream())
+            read = await content.ReadAtLeastAsync(header, header.Length, false, cancellationToken);
+        var format = LogoImage.Identify(header.AsSpan(0, read));
+        if (format is not { } image) return BadRequest("Selecione uma imagem PNG, JPEG, GIF ou WebP.");
 
-        var documento = await storage.UploadAsync(tenantId, "marcas/logos", arquivo, cancellationToken);
+        var documento = await storage.UploadAsync(tenantId, "marcas/logos", arquivo, image.ContentType, image.Extension, cancellationToken);
 
         return Ok(new DocumentoUploadResponse(documento.Key, documento.Url, documento.ContentType, documento.Size));
     }
@@ -51,7 +53,8 @@ public class DocumentosController(ICloudflareR2StorageService storage) : Control
         }
 
         HttpContext.Response.RegisterForDisposeAsync(documento);
-        return File(documento.Stream, documento.ContentType, documento.FileName);
+        var contentType = LogoImage.IsRasterContentType(documento.ContentType) ? documento.ContentType : "application/octet-stream";
+        return File(documento.Stream, contentType, documento.FileName);
     }
 }
 

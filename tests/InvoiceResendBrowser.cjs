@@ -5,6 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
+const { frontendHeaders, fixtureCertificateResponse, loadFiscalCertificate } = require('./FiscalBrowserFixtures.cjs');
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const root = path.resolve(__dirname, '../front/dist/uniflow-auto-parts/browser');
 const output = process.env.NFE_SCREENSHOT_DIR || os.tmpdir();
@@ -17,6 +18,7 @@ const fixtures = { '/api/auth/session': session, '/api/notas-fiscais': list };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/')) {
+    if (fixtureCertificateResponse(req, res, url.pathname)) return;
     if (req.method === 'POST' && url.pathname === '/api/notas-fiscais/7/autorizacao/reenviar') {
       resends++; invoice.situacao = 'Autorizada'; invoice.codigoAutorizacao = '100'; invoice.motivoAutorizacao = 'Autorizado o uso da NF-e'; invoice.protocolo = '143260000000001'; invoice.podeReenviar = false; list.resumo.autorizadas = 1; list.resumo.valorTotal = 83.71;
       const result = { id: 7, numero: invoice.numero, serie: invoice.serie, chaveAcesso: invoice.chaveAcesso, ambiente: 1, situacao: invoice.situacao, codigo: invoice.codigoAutorizacao, motivo: invoice.motivoAutorizacao, protocolo: invoice.protocolo, podeReenviar: false };
@@ -29,7 +31,7 @@ const server = http.createServer((req, res) => {
   if (!file.startsWith(root + path.sep)) file = path.join(root, 'index.html');
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) file = path.join(root, 'index.html');
   const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon' }[path.extname(file)] || 'application/octet-stream';
-  res.writeHead(200, { 'Content-Type': type }); fs.createReadStream(file).pipe(res);
+  res.writeHead(200, frontendHeaders(type)); fs.createReadStream(file).pipe(res);
 });
 (async () => {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -53,7 +55,7 @@ const server = http.createServer((req, res) => {
     await send('Page.enable'); await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1680, height: 1050, deviceScaleFactor: 1, mobile: false });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.origin === ${JSON.stringify(origin)}) localStorage.setItem('uniflow:certificado:empresa-1:usuario-visual-1', ${JSON.stringify(JSON.stringify(certificate))});` });
-    await send('Page.navigate', { url: origin + '/app/notas' });
+    await loadFiscalCertificate(send, evaluate, waitFor, origin, '/app/notas');
     await waitFor("!!document.querySelector('.resend-action')");
     assert.equal(await evaluate("document.querySelector('.resend-action').disabled"), false);
     assert.ok(await evaluate("parseFloat(getComputedStyle(document.querySelector('td')).fontSize) >= 13"), 'Invoice text should be larger');

@@ -2,7 +2,6 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { FiscalCertificateService } from '../../core/fiscal-certificate.service';
 import { AlertService } from '../../core/alert.service';
 import { SessionService } from '../../core/session.service';
 import { sessionStub } from '../../../testing/session.fixture';
@@ -22,6 +21,19 @@ import { SalesComponent } from './sales.component';
     http.expectOne(`${environment.apiUrl}/fiscal/ambiente`).flush({ environment: fiscalEnvironment, emissaoDisponivel: true, regime: '1' });
     http.expectOne(req => req.url === `${environment.apiUrl}/clientes`).flush([customer]);
     http.expectOne(req => req.url === `${environment.apiUrl}/produtos`).flush({ produtos: products, total: products.length });
+    http.expectOne(`${environment.apiUrl}/formas-pagamento`).flush([{ tipo: 'pix', ativa: true }]);
+    http.match(req => req.url === `${environment.apiUrl}/formas-pagamento/pix/qrcode`).forEach(req =>
+      req.flush({ payload: 'codigo de teste', pngBase64: 'AA==', codigo: 'qr-fixture' }));
+    fixture.detectChanges();
+  }
+
+  async function confirmPix() {
+    http.expectOne(req => req.url === `${environment.apiUrl}/formas-pagamento/pix/qrcode`)
+      .flush({ payload: 'codigo de teste', pngBase64: 'AA==', codigo: 'qr-fixture' });
+    fixture.detectChanges();
+    element.querySelector<HTMLButtonElement>('.pix-actions button:last-child')!.click();
+    await fixture.whenStable();
+    http.expectOne(`${environment.apiUrl}/formas-pagamento/pix/confirmacoes`).flush(null);
     fixture.detectChanges();
   }
 
@@ -62,10 +74,10 @@ import { SalesComponent } from './sales.component';
   const authorized = { id: 37, numero: '2', serie: '1', chaveAcesso: '43' + '1'.repeat(42), ambiente: 1, situacao: 'Autorizada', codigo: '100', motivo: 'Autorizado o uso da NF-e', protocolo: '143260000000001', podeReenviar: false };
   async function prepareEmission(address = destination) {
     fixture.destroy(); fixture = TestBed.createComponent(SalesComponent); element = fixture.nativeElement; fixture.detectChanges(); catalog([product], 'producao');
-    TestBed.inject(FiscalCertificateService).save({ fileName: 'fixture.pfx', base64: 'fixture-only', password: 'fixture-only', uf: 'RS', environment: 'producao' });
     await input('[aria-label="Buscar cliente"]', 'Cliente');
     element.querySelector<HTMLButtonElement>('.customer-panel .search-results button')!.click(); fixture.detectChanges();
     await addProduct(); element.querySelector<HTMLButtonElement>('.full-payment')!.click(); fixture.detectChanges();
+    await confirmPix();
     Object.defineProperty(element.querySelector('dialog')!, 'showModal', { value: vi.fn() });
     element.querySelector<HTMLButtonElement>('.finish-button')!.click(); fixture.detectChanges();
     http.expectOne(`${environment.apiUrl}/fiscal/destinatario/7`).flush(address); fixture.detectChanges(); await fixture.whenStable();
@@ -175,7 +187,8 @@ import { SalesComponent } from './sales.component';
     expect(req.request.body.ambiente).toBe(1); expect(req.request.body.clienteId).toBe(7);
     expect(req.request.body.itens[0].precoUnitario).toBe(42.9); expect(req.request.body.itens[0].origem).toBe('0');
     expect(req.request.body.destinatario.codigoMunicipio).toBe('4314902');
-    expect(JSON.stringify(JSON.parse(localStorage.getItem(draftKey)!))).not.toContain('fixture-only');
+    expect(req.request.body).not.toHaveProperty('base64');
+    expect(req.request.body).not.toHaveProperty('password');
     req.flush(authorized); fixture.detectChanges();
     expect(element.querySelector('.emission-result')!.textContent).toContain('Autorizada');
     expect(element.querySelector('.emission-result')!.textContent).toContain(authorized.protocolo);
@@ -253,10 +266,12 @@ import { SalesComponent } from './sales.component';
 
   it('does not discard an unknown transmission before recovering the same request', async () => {
     await prepareEmission(); element.querySelector<HTMLButtonElement>('.invoice-button')!.click();
+    const confirmation = vi.mocked(TestBed.inject(AlertService).confirm);
+    const initialCalls = confirmation.mock.calls.length;
     http.expectOne(`${environment.apiUrl}/notas-fiscais/emitir`).flush({}, { status: 502, statusText: 'Unknown response' });
     [...element.querySelectorAll<HTMLButtonElement>('.actions button')].find(b => b.textContent?.includes('Limpar venda'))!.click();
     await fixture.whenStable(); fixture.detectChanges();
-    expect(TestBed.inject(AlertService).confirm).not.toHaveBeenCalled();
+    expect(confirmation).toHaveBeenCalledTimes(initialCalls);
     expect(element.querySelector<HTMLFieldSetElement>('.sale-fields')!.disabled).toBe(true);
     expect(JSON.parse(localStorage.getItem(draftKey)!).emissionAttempted).toBe(true);
   });
@@ -299,6 +314,7 @@ import { SalesComponent } from './sales.component';
   it('shows the saved production environment instead of a fixed homologation label', async () => {
     fixture.destroy(); fixture = TestBed.createComponent(SalesComponent); element = fixture.nativeElement; fixture.detectChanges();
     http.expectOne(`${environment.apiUrl}/fiscal/ambiente`).flush({ environment: 'producao', emissaoDisponivel: false });
+    http.expectOne(`${environment.apiUrl}/formas-pagamento`).flush([]);
     http.expectOne(req => req.url === `${environment.apiUrl}/clientes`).flush([customer]);
     http.expectOne(req => req.url === `${environment.apiUrl}/produtos`).flush({ produtos: [product], total: 1 });
     fixture.detectChanges();
@@ -315,7 +331,11 @@ import { SalesComponent } from './sales.component';
     expect(element.querySelector('.item-total')!.textContent).toContain('77,22');
     element.querySelector<HTMLButtonElement>('.full-payment')!.click();
     fixture.detectChanges();
-    expect(element.querySelector('.paid-total')!.textContent).toContain('77,22');
+    const qr = http.expectOne(req => req.url === `${environment.apiUrl}/formas-pagamento/pix/qrcode`);
+    expect(qr.request.params.get('valor')).toBe('77.22');
+    qr.flush({ payload: 'codigo de teste', pngBase64: 'AA==', codigo: 'qr-fixture' });
+    fixture.detectChanges();
+    expect(element.querySelector('.paid-total')!.textContent).toContain('0,00');
     expect(element.querySelector('.payment-balance')).toBeNull();
   });
 

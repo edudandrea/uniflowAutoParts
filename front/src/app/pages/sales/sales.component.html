@@ -19,7 +19,7 @@
     <div class="main-column">
       <div class="sale-top">
         <section class="panel customer-panel" aria-labelledby="customer-title">
-          <div class="panel-heading"><h2 id="customer-title"><span class="section-icon"><app-icon name="user-search" [size]="18" /></span>Cliente</h2>@if (cliente()) { <button class="text-button" type="button" (click)="editingCustomer = !editingCustomer" [attr.aria-expanded]="editingCustomer">Trocar cliente</button> }</div>
+          <div class="panel-heading"><h2 id="customer-title"><span class="section-icon"><app-icon name="user-search" [size]="18" /></span>Cliente</h2>@if (cliente()) { <button class="text-button" type="button" [disabled]="hasRegisteredPayment() || !!confirmingPix()" (click)="editingCustomer = !editingCustomer" [attr.aria-expanded]="editingCustomer">Trocar cliente</button> }</div>
           @if (!cliente() || editingCustomer) {
             <label class="search"><app-icon name="search" [size]="19" /><input aria-label="Buscar cliente" type="search" placeholder="Nome, CPF/CNPJ ou código..." [ngModel]="customerSearch()" (ngModelChange)="customerSearch.set($event)" /></label>
             @if (customerSearch().trim()) {
@@ -27,7 +27,7 @@
             }
           }
           @if (cliente(); as c) {
-            <div class="selection-card customer-card"><span class="avatar"><app-icon name="user" [size]="22" /></span><div class="selection-copy"><strong>{{ c.nomeRazaoSocial }}</strong><span class="badge">Cliente</span><small>CPF/CNPJ: {{ c.cpfCnpj }}</small><small class="contact"><app-icon name="phone" [size]="15" />{{ c.celular || c.telefone || 'Contato não informado' }}</small></div><button class="icon-button remove-selection" type="button" aria-label="Remover cliente" (click)="cliente.set(null)"><app-icon name="x" [size]="15" /></button></div>
+            <div class="selection-card customer-card"><span class="avatar"><app-icon name="user" [size]="22" /></span><div class="selection-copy"><strong>{{ c.nomeRazaoSocial }}</strong><span class="badge">Cliente</span><small>CPF/CNPJ: {{ c.cpfCnpj }}</small><small class="contact"><app-icon name="phone" [size]="15" />{{ c.celular || c.telefone || 'Contato não informado' }}</small></div><button class="icon-button remove-selection" type="button" aria-label="Remover cliente" [disabled]="hasRegisteredPayment() || !!confirmingPix()" (click)="cliente.set(null)"><app-icon name="x" [size]="15" /></button></div>
           } @else {
             <div class="selection-empty"><span>Selecione um cliente para esta venda.</span><a routerLink="/app/clientes">Cadastrar cliente <app-icon name="arrow-right" [size]="13" /></a></div>
           }
@@ -92,7 +92,61 @@
           <p class="automatic-note">A emissão está desativada para esta venda.</p>
         }
       </section>
-      <section class="panel payment-panel"><div class="panel-heading"><h2><span class="section-icon"><app-icon name="wallet-cards" [size]="18" /></span>Pagamento</h2><button class="add-payment" type="button" aria-label="Adicionar forma de pagamento" (click)="addPayment()"><app-icon name="plus" [size]="17" />Adicionar</button></div>@for (payment of pagamentos(); track payment.id; let index = $index) { <div class="payment-row"><span class="row-index">{{ index + 1 }}</span><select [attr.aria-label]="'Forma do pagamento ' + (index + 1)" [ngModel]="payment.forma" (ngModelChange)="updatePayment(payment.id, 'forma', $event)">@for (forma of ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'Boleto', 'Transferência']; track forma) { <option>{{ forma }}</option> }</select><input type="number" min="0" step="0.01" [attr.aria-label]="'Valor do pagamento ' + (index + 1)" [ngModel]="payment.valor" (ngModelChange)="updatePayment(payment.id, 'valor', $event)" /><button type="button" class="icon-button delete" [attr.aria-label]="'Remover pagamento ' + (index + 1)" (click)="removePayment(payment.id)"><app-icon name="trash-2" [size]="19" /></button></div> }<button class="full-payment" type="button" (click)="fillPayment()">Usar o valor total da venda<app-icon name="arrow-down" [size]="13" /></button><div class="paid-total"><span>Valor pago</span><strong>{{ currency(paid()) }}</strong></div>@if (balance() !== 0) { <div class="payment-balance" role="status"><span>{{ balance() < 0 ? 'Valor excedente' : 'Restante a pagar' }}</span><strong>{{ currency(balance() < 0 ? -balance() : balance()) }}</strong></div> }</section>
+      <section class="panel payment-panel">
+        <div class="panel-heading">
+          <h2><span class="section-icon"><app-icon name="wallet-cards" [size]="18" /></span>Pagamento</h2>
+          <button class="add-payment" type="button" aria-label="Adicionar forma de pagamento" [disabled]="!activePaymentLabels().length || !!confirmingPix()" (click)="addPayment()"><app-icon name="plus" [size]="17" />Adicionar</button>
+        </div>
+        @if (paymentLoading()) { <p role="status">Carregando formas de pagamento…</p> }
+        @else if (paymentLoadError()) {
+          <p role="alert">Não foi possível carregar as formas de pagamento.</p>
+          <button type="button" class="add-payment" (click)="loadPaymentMethods()">Tentar novamente</button>
+        } @else if (!activePaymentLabels().length) {
+          <p><a routerLink="/app/configuracoes/formas-pagamento">Cadastre uma forma de pagamento</a> para selecionar na venda.</p>
+        }
+        @for (payment of pagamentos(); track payment.id; let index = $index) {
+          @let qr = pixQr()[payment.id];
+          <div class="payment-row">
+            <span class="row-index">{{ index + 1 }}</span>
+            <select [attr.aria-label]="'Forma do pagamento ' + (index + 1)" [disabled]="paymentLocked(payment) || !!confirmingPix()" [ngModel]="payment.forma" (ngModelChange)="updatePayment(payment, { forma: $event })">
+              <option value="" disabled>Selecione</option>
+              @if (payment.forma && !activePaymentLabels().includes(payment.forma)) {
+                <option [value]="payment.forma" [disabled]="!legacyPayment(payment) && !paymentLocked(payment)">{{ payment.forma }}{{ legacyPayment(payment) || paymentLocked(payment) ? '' : ' (inativa)' }}</option>
+              }
+              @for (forma of activePaymentLabels(); track forma) { <option [value]="forma">{{ forma }}</option> }
+            </select>
+            <input type="number" min="0" step="0.01" [disabled]="paymentLocked(payment) || !!confirmingPix()" [attr.aria-label]="'Valor do pagamento ' + (index + 1)" [ngModel]="payment.valor" (ngModelChange)="updatePayment(payment, { valor: $event })" />
+            <button type="button" class="icon-button delete" [disabled]="paymentLocked(payment) || !!confirmingPix()" [attr.aria-label]="'Remover pagamento ' + (index + 1)" (click)="removePayment(payment)"><app-icon name="trash-2" [size]="19" /></button>
+          </div>
+          @if (payment.pixConfirmado) {
+            <p class="pix-confirmed" role="status">Recebimento Pix confirmado</p>
+          } @else if (payment.pixPendente) {
+            <button type="button" class="add-payment" [disabled]="!!confirmingPix()" (click)="confirmPix(payment)">Recuperar confirmação</button>
+          } @else if (!emissionAttempted() && qr) {
+            @if (qr.data; as data) {
+              <div class="pix-details">
+                <img [src]="'data:image/png;base64,' + data.pngBase64" alt="QR Code para pagamento Pix" width="156" height="156" />
+                <label>Pix Copia e Cola <input readonly [value]="data.payload" (focus)="$any($event.target).select()" /></label>
+                <div class="pix-actions">
+                  <button type="button" class="add-payment" (click)="copyPix(data.payload)">Copiar código</button>
+                  <button type="button" class="add-payment" [disabled]="!!confirmingPix()" (click)="confirmPix(payment)">Confirmar pagamento</button>
+                </div>
+              </div>
+            } @else {
+              <p role="alert">{{ qr.error }}</p>
+              <button type="button" class="add-payment" (click)="loadPixQr(payment)">Gerar QR Code novamente</button>
+            }
+          } @else if (!emissionAttempted() && c6Payment(payment)) {
+            <p class="payment-provider-status" role="status">Integração com o C6 pendente.</p>
+            @if (payment.forma === 'Boleto') { <button class="add-payment" type="button" disabled>Gerar boleto</button> }
+          }
+        }
+        <button class="full-payment" type="button" [disabled]="hasRegisteredPayment() || !activePaymentLabels().length" (click)="fillPayment()">Usar o valor total da venda<app-icon name="arrow-down" [size]="13" /></button>
+        <div class="paid-total"><span>Valor pago</span><strong>{{ currency(paid()) }}</strong></div>
+        @if (balance() !== 0) {
+          <div class="payment-balance" role="status"><span>{{ balance() < 0 ? 'Valor excedente' : 'Valor a distribuir' }}</span><strong>{{ currency(balance() < 0 ? -balance() : balance()) }}</strong></div>
+        }
+      </section>
       <p class="draft-note"><app-icon name="save" [size]="17" />Salve um rascunho para continuar esta venda depois.</p>
     </aside>
   </div>

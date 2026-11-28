@@ -3,6 +3,7 @@ import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { Observable, catchError, finalize, map, of, shareReplay, tap, throwError } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { removePersistedCertificates } from './legacy-certificate-storage';
 
 export interface HubSession {
   authenticated: boolean;
@@ -21,6 +22,7 @@ export class SessionService {
   private pending: Observable<HubSession> | null = null;
 
   constructor() {
+    removePersistedCertificates();
     const changed = (event: StorageEvent) => {
       if (event.key !== 'uniflow:session:identity' || !this.session()?.authenticated) return;
       if (event.newValue !== this.fingerprint(this.session()!)) window.location.replace('/entrar');

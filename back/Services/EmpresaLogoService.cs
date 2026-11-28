@@ -30,6 +30,9 @@ public sealed class EmpresaLogoService(IServiceProvider services, ILogger<Empres
     public async Task<byte[]?> CarregarAsync(int empresaId, string? logoUrl, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(logoUrl)) return null;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        var operation = deadline.Token;
         try
         {
             if (logoUrl.StartsWith("data:image/png;base64,", StringComparison.OrdinalIgnoreCase) ||
@@ -44,15 +47,15 @@ public sealed class EmpresaLogoService(IServiceProvider services, ILogger<Empres
                 var query = QueryHelpers.ParseQuery(logoUrl[localPath.Length..]);
                 if (!query.TryGetValue("key", out var key) || !key.ToString().StartsWith($"empresas/{empresaId}/", StringComparison.Ordinal)) return null;
                 var storage = services.GetRequiredService<ICloudflareR2StorageService>();
-                await using var file = await storage.DownloadAsync(empresaId, key.ToString(), token);
-                return file is null ? null : await ReadAsync(file.Stream, token);
+                await using var file = await storage.DownloadAsync(empresaId, key.ToString(), operation);
+                return file is null ? null : await ReadAsync(file.Stream, operation);
             }
             if (!Uri.TryCreate(logoUrl, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
                 !uri.IsDefaultPort || !string.IsNullOrEmpty(uri.UserInfo)) return null;
-            using var response = await Client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, token);
+            using var response = await Client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, operation);
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxBytes) return null;
-            await using var stream = await response.Content.ReadAsStreamAsync(token);
-            return await ReadAsync(stream, token);
+            await using var stream = await response.Content.ReadAsStreamAsync(operation);
+            return await ReadAsync(stream, operation);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {

@@ -1,0 +1,20 @@
+.payment-settings { max-width: 740px; color: var(--ink); }
+nav, h1 { display: flex; align-items: center; gap: 8px; }
+nav { color: var(--muted); font-size: .85rem; }
+h1 { margin: 18px 0; font-size: 1.65rem; }
+h1 app-icon { color: var(--brand-green-dark); }
+ul, form { padding: 18px; margin: 0 0 16px; background: #fff; border: 1px solid #e0e8ec; border-radius: 14px; }
+li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
+li + li { border-top: 1px solid #e0e8ec; }
+small { display: block; margin-top: 4px; color: var(--muted); }
+h2 { margin: 0; font-size: 1.2rem; }
+form, label { display: grid; gap: 8px; }
+form { gap: 14px; }
+input:not([type='checkbox']), button { border: 1px solid #cfdae3; border-radius: 8px; padding: 9px 12px; font: inherit; }
+button { background: #fff; color: var(--ink); cursor: pointer; }
+button:disabled { cursor: default; opacity: .6; }
+.check, .actions { display: flex; align-items: center; gap: 8px; }
+.actions { justify-content: flex-end; }
+.primary { background: #087338; color: #fff; }
+.success { color: #087338; }
+.error { color: #a42027; }

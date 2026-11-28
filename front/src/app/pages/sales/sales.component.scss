@@ -79,3 +79,10 @@ textarea { padding: 10px; resize: vertical; min-height: 85px; }.char-count { dis
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
 .sale-environment { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 14px; padding: 10px; border-radius: 6px; background: var(--surface-muted); font-size: 13px; color: var(--muted-strong); strong { color: #234865; } a { color: #00875b; font-size: 12px; } small { width: 100%; } }
 .sale-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+.pix-details { display: grid; justify-items: start; gap: 8px; padding: 12px; border: 1px solid #d9e9e1; border-radius: 9px; }
+.pix-details img { display: block; }
+.pix-details label { display: grid; width: 100%; gap: 5px; font-size: .8rem; }
+.pix-details input { width: 100%; min-width: 0; }
+.pix-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pix-confirmed { color: #087338; font-size: .85rem; }
+.payment-provider-status { color: var(--muted); font-size: .85rem; }

@@ -24,10 +24,11 @@
     <div class="certificate-actions"><button type="button" [disabled]="busy()" (click)="showUpload.set(!showUpload())" [attr.aria-expanded]="showUpload()"><app-icon name="upload" [size]="16" />{{ savedName() ? 'Substituir certificado' : 'Cadastrar certificado' }}</button><button type="button" [disabled]="busy() || !savedName() || environmentBusy() || !savedEnvironment() || environmentChoice() !== savedEnvironment()" (click)="testConnection()"><app-icon name="link" [size]="16" />{{ busy() ? 'Aguarde...' : 'Testar conexão SEFAZ/RS' }}</button><button class="danger" type="button" [disabled]="busy() || !savedName()" (click)="remove()"><app-icon name="trash-2" [size]="16" />Remover certificado</button></div>
     <form class="upload-form" [hidden]="!showUpload()" (ngSubmit)="save()">
       <div class="upload-fields"><label>Certificado digital A1 <span class="required">*</span><input type="file" accept=".pfx,.p12" [disabled]="busy()" (change)="selectFile($event)" /><small>Arquivo .pfx ou .p12 de até 1 MB.</small></label><label>Senha do certificado <span class="required">*</span><input type="password" name="certificatePassword" [(ngModel)]="password" autocomplete="off" [disabled]="busy()" placeholder="Informe a senha do certificado" /></label></div>
-      <p class="storage-note"><app-icon name="lock" [size]="16" />O certificado e a senha ficam salvos neste navegador e são enviados ao backend para validação. Utilize um dispositivo de confiança: scripts da aplicação podem acessar esses dados.</p>
+      <p class="storage-note"><app-icon name="lock" [size]="16" />O certificado e a senha são criptografados no servidor e vinculados ao seu usuário nesta empresa.</p>
       <button class="primary" type="submit" [disabled]="busy()"><app-icon name="save" [size]="16" />{{ busy() ? 'Validando...' : 'Validar e salvar certificado' }}</button>
     </form>
     @if (message()) { <p class="feedback" role="status"><app-icon name="info" [size]="17" />{{ message() }}</p> }
+    @if (!certificateLoaded() && !busy()) { <button type="button" (click)="loadCertificate()">Consultar certificado novamente</button> }
   </section>
 
   <section class="card" aria-labelledby="issuer-title">

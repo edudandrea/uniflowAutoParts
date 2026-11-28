@@ -9,3 +9,5 @@ A configuração e os preços são gravados juntos. A mesma margem é aplicada a
 A migração GlobalStockPriceMargin adiciona Empresas.MargemPrecoEstoque, inicialmente sem valor: os preços atuais permanecem até a primeira aplicação explícita. A API aplica a migração na inicialização. Publicar backend e frontend para ativar a configuração.
 
 GET/PUT /api/estoque/margem leem e atualizam a configuração da empresa autenticada. A rota antiga por produto responde com conflito e orientação para usar a margem geral. Os testes usam bancos descartáveis e APIs simuladas, sem alterar o estoque de produção.
+
+Em **Compras**, a importação exige o XML processado da NF-e modelo 55 de produção, com a chave correspondente ao protocolo de autorização. O CNPJ da empresa deve constar como destinatário da compra ou como emitente de uma NF-e própria de entrada. Notas importadas anteriormente podem ser reabertas na lista de entradas.

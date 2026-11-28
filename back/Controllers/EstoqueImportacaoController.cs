@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Xml;
 using System.Xml.Linq;
 using back.Contracts;
 using back.Data;
@@ -14,6 +15,7 @@ namespace back.Controllers;
 [Route("api/estoque")]
 public class EstoqueImportacaoController(AppDbContext db) : ControllerBase
 {
+    private const int MaxXmlBytes = 5_000_000;
     [HttpGet("entradas")]
     public async Task<ActionResult<IReadOnlyCollection<EntradaCompraResumoResponse>>> ListarEntradas([FromQuery] long tenantId = 0)
     {
@@ -63,11 +65,8 @@ public class EstoqueImportacaoController(AppDbContext db) : ControllerBase
             item.ProdutoId = recebido.ProdutoId;
             item.QuantidadeRecebida = recebido.QuantidadeRecebida;
         }
-        if (request.Concluir)
-        {
-            entrada.Status = "Conferida";
-            entrada.VersaoEstoque++;
-        }
+        if (request.Concluir) entrada.Status = "Conferida";
+        entrada.VersaoEstoque++;
         await new NfeEstoqueService(db).SincronizarAsync(entrada);
         if (!await SalvarAlteracoesAsync()) return Conflict("A nota foi atualizada por outra operacao. Reabra a conferencia e tente novamente.");
         return Ok(ToResponse(entrada, entrada.Fornecedor));
@@ -75,6 +74,7 @@ public class EstoqueImportacaoController(AppDbContext db) : ControllerBase
 
     [HttpPost("importar-nfe")]
     [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxXmlBytes + 64 * 1024)]
     public async Task<ActionResult<ImportarNfeResponse>> ImportarNfe([FromForm] IFormFile arquivo, [FromForm] long tenantId = 0)
     {
         if (tenantId <= 0)
@@ -87,30 +87,44 @@ public class EstoqueImportacaoController(AppDbContext db) : ControllerBase
             return BadRequest("Informe o XML da NF-e.");
         }
 
+        if (arquivo.Length > MaxXmlBytes) return BadRequest("O XML deve ter até 5 MB.");
         XDocument document;
         try
         {
             await using var stream = arquivo.OpenReadStream();
-            document = await XDocument.LoadAsync(stream, LoadOptions.PreserveWhitespace, HttpContext.RequestAborted);
+            using var reader = XmlReader.Create(stream, new XmlReaderSettings
+            {
+                Async = true, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = MaxXmlBytes
+            });
+            document = await XDocument.LoadAsync(reader, LoadOptions.PreserveWhitespace, HttpContext.RequestAborted);
         }
-        catch
+        catch (XmlException)
         {
             return BadRequest("Arquivo XML invalido ou corrompido.");
         }
 
-        var nfe = document.Descendants().FirstOrDefault(element => element.Name.LocalName == "NFe");
-        var infNfe = nfe?.Descendants().FirstOrDefault(element => element.Name.LocalName == "infNFe");
+        var ns = NotaFiscalXml.Ns;
+        var chaveNfe = document.Root?.Element(ns + "protNFe")?.Element(ns + "infProt")?.Element(ns + "chNFe")?.Value ?? "";
+        var infNfe = NotaFiscalXml.LerInfoComProtocolo(document.Root, chaveNfe, "1");
 
         if (infNfe is null)
         {
-            return BadRequest("Este XML nao e uma NF-e de compra de itens. Use uma NF-e modelo 55 autorizada.");
+            return BadRequest("Importe o XML processado de produção, com protocolo de autorização e chave correspondente.");
         }
 
-        var chaveNfe = ObterChaveNfe(document, infNfe);
-        if (string.IsNullOrWhiteSpace(chaveNfe) || chaveNfe.Length != 44 || !chaveNfe.All(char.IsDigit))
-        {
-            return BadRequest("Chave de acesso da NF-e invalida.");
-        }
+        var ide = Filho(infNfe, "ide");
+        if (Texto(ide, "mod") != "55") return BadRequest("Selecione uma NF-e modelo 55 para entrada em estoque.");
+        var emitente = Filho(infNfe, "emit");
+        var destinatario = Filho(infNfe, "dest");
+        var operacao = Texto(ide, "tpNF");
+        if (emitente is null || destinatario is null || operacao is not ("0" or "1"))
+            return BadRequest("Confira emitente, destinatário e tipo da operação no XML.");
+        var documentoEmpresa = await db.Empresas.AsNoTracking().Where(e => e.Id == tenantId)
+            .Select(e => e.Cnpj).SingleOrDefaultAsync(HttpContext.RequestAborted);
+        var participante = operacao == "0" ? emitente : destinatario;
+        if (documentoEmpresa is null || ApenasDigitos(documentoEmpresa) is not { Length: 14 } cnpj ||
+            Texto(participante, "CNPJ") != cnpj)
+            return BadRequest("O CNPJ da empresa deve corresponder ao destinatário da compra ou ao emitente da NF-e própria de entrada.");
 
         var jaImportada = await db.EntradasCompra.AsNoTracking().Where(entrada =>
             entrada.TenantId == tenantId &&
@@ -124,28 +138,12 @@ public class EstoqueImportacaoController(AppDbContext db) : ControllerBase
             return existente;
         }
 
-        var ide = Filho(infNfe, "ide");
-        var emit = Filho(infNfe, "emit");
-        var total = infNfe.Descendants().FirstOrDefault(element => element.Name.LocalName == "ICMSTot");
-
-        if (ide is null || emit is null)
-        {
-            return BadRequest("XML de NF-e invalido: blocos ide ou emit nao encontrados.");
-        }
-
-        var erroTipoNota = ValidarNotaCompraItens(infNfe, ide);
-        if (erroTipoNota is not null)
-        {
-            return BadRequest(erroTipoNota);
-        }
-
-        var fornecedor = await ObterOuCriarFornecedor(tenantId, emit);
-        var itens = MontarItens(infNfe);
-
-        if (itens.Count == 0)
-        {
-            return BadRequest("XML de NF-e sem itens para importar.");
-        }
+        var total = Filho(Filho(infNfe, "total"), "ICMSTot");
+        List<EntradaCompraItem> itens;
+        try { itens = MontarItens(infNfe); }
+        catch (FormatException error) { return BadRequest(error.Message); }
+        if (itens.Count == 0) return BadRequest("XML de NF-e sem itens para importar.");
+        var fornecedor = await ObterOuCriarFornecedor(tenantId, operacao == "0" ? destinatario : emitente);
 
         var entrada = new EntradaCompra
         {
@@ -157,7 +155,7 @@ public class EstoqueImportacaoController(AppDbContext db) : ControllerBase
             Modelo = Texto(ide, "mod") ?? string.Empty,
             DataEmissao = Data(Texto(ide, "dhEmi")),
             DataEntrada = Data(Texto(ide, "dhSaiEnt")),
-            TipoOperacao = Texto(ide, "tpNF") ?? string.Empty,
+            TipoOperacao = operacao,
             Finalidade = Texto(ide, "finNFe") ?? string.Empty,
             NaturezaOperacao = Texto(ide, "natOp") ?? string.Empty,
             ValorProdutos = Decimal(total, "vProd"),
@@ -190,6 +188,7 @@ public class EstoqueImportacaoController(AppDbContext db) : ControllerBase
         if (entrada.Status != "Conferida")
         {
             await new NfeProdutosService(db).AssociarAsync(entrada);
+            entrada.VersaoEstoque++;
         }
         await new NfeEstoqueService(db).SincronizarAsync(entrada);
         if (!await SalvarAlteracoesAsync()) return Conflict("A nota foi atualizada por outra operacao. Reabra a conferencia e tente novamente.");
@@ -249,23 +248,27 @@ public class EstoqueImportacaoController(AppDbContext db) : ControllerBase
     {
         var itens = new List<EntradaCompraItem>();
 
-        foreach (var det in infNfe.Elements().Where(element => element.Name.LocalName == "det"))
+        var numeros = new HashSet<int>();
+        foreach (var det in infNfe.Elements(NotaFiscalXml.Ns + "det"))
         {
             var prod = Filho(det, "prod");
-            if (prod is null)
-            {
-                continue;
-            }
+            if (prod is null || !int.TryParse(det.Attribute("nItem")?.Value, out var numeroItem) ||
+                numeroItem is < 1 or > 990 || !numeros.Add(numeroItem))
+                throw new FormatException("O XML possui itens incompletos, com numeração inválida ou repetida.");
 
             var codigoFornecedor = Texto(prod, "cProd") ?? string.Empty;
 
-            var quantidadeComercial = Decimal(prod, "qCom");
-            var valorProduto = Decimal(prod, "vProd");
-            var tributacaoXml = det.Elements().FirstOrDefault(element => element.Name.LocalName == "imposto")?.ToString(SaveOptions.DisableFormatting);
+            if (!decimal.TryParse(Texto(prod, "qCom"), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var quantidadeComercial) ||
+                quantidadeComercial is <= 0 or >= 100_000_000_000m || decimal.Round(quantidadeComercial, 4) != quantidadeComercial ||
+                !decimal.TryParse(Texto(prod, "vProd"), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var valorProduto) ||
+                valorProduto is < 0 or >= 100_000_000_000m || decimal.Round(valorProduto, 2) != valorProduto ||
+                valorProduto / quantidadeComercial >= 1_000_000_000_000m)
+                throw new FormatException("O XML possui item com quantidade ou valor inválido para a entrada em estoque.");
+            var tributacaoXml = Filho(det, "imposto")?.ToString(SaveOptions.DisableFormatting);
 
             itens.Add(new EntradaCompraItem
             {
-                NumeroItem = int.TryParse(det.Attribute("nItem")?.Value, out var numeroItem) ? numeroItem : itens.Count + 1,
+                NumeroItem = numeroItem,
                 CodigoFornecedor = codigoFornecedor,
                 Ean = Texto(prod, "cEAN"),
                 DescricaoXml = Texto(prod, "xProd") ?? string.Empty,
@@ -292,26 +295,6 @@ public class EstoqueImportacaoController(AppDbContext db) : ControllerBase
         }
 
         return itens;
-    }
-
-    private static string? ValidarNotaCompraItens(XElement infNfe, XElement ide)
-    {
-        if (Texto(ide, "mod") != "55")
-        {
-            return "Este XML nao e uma NF-e modelo 55 de compra de itens. Notas de servico ou outros documentos nao podem ser importados pelo estoque.";
-        }
-
-        var possuiItensProduto = infNfe
-            .Elements()
-            .Where(element => element.Name.LocalName == "det")
-            .Any(det => Filho(det, "prod") is not null);
-
-        if (!possuiItensProduto)
-        {
-            return "A nota fiscal nao possui itens de produto para entrada em estoque.";
-        }
-
-        return null;
     }
 
     private static ImportarNfeResponse ToResponse(EntradaCompra entrada, Cliente? fornecedor)
@@ -369,23 +352,9 @@ public class EstoqueImportacaoController(AppDbContext db) : ControllerBase
             entrada.Status);
     }
 
-    private static string ObterChaveNfe(XDocument document, XElement infNfe)
-    {
-        var id = infNfe.Attribute("Id")?.Value ?? string.Empty;
-        if (id.StartsWith("NFe", StringComparison.OrdinalIgnoreCase))
-        {
-            return id[3..];
-        }
-
-        return document.Descendants()
-            .FirstOrDefault(element => element.Name.LocalName == "chNFe")
-            ?.Value
-            .Trim() ?? string.Empty;
-    }
-
     private static XElement? Filho(XElement? element, string name)
     {
-        return element?.Elements().FirstOrDefault(child => child.Name.LocalName == name);
+        return element?.Element(NotaFiscalXml.Ns + name);
     }
 
     private static string? Texto(XElement? element, string name)

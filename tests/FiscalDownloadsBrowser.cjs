@@ -5,6 +5,7 @@ const path = require('node:path');
 const os = require('node:os');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
+const { frontendHeaders, fixtureCertificateResponse, loadFiscalCertificate } = require('./FiscalBrowserFixtures.cjs');
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const root = path.resolve(__dirname, '../front/dist/uniflow-auto-parts/browser');
 const output = process.env.NFE_SCREENSHOT_DIR || os.tmpdir();
@@ -19,6 +20,7 @@ const fixtures = { '/api/auth/session': session, '/api/fiscal/ambiente': { envir
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/')) {
+    if (fixtureCertificateResponse(req, res, url.pathname)) return;
     const download = url.pathname.match(/^\/api\/notas-fiscais\/37\/(xml|pdf)$/);
     if (req.method === 'GET' && download) {
       const format=download[1]; downloads[format]++;
@@ -42,7 +44,7 @@ const server = http.createServer((req, res) => {
   if (!file.startsWith(root + path.sep)) file = path.join(root, 'index.html');
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) file = path.join(root, 'index.html');
   const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.ico': 'image/x-icon' }[path.extname(file)] || 'application/octet-stream';
-  res.writeHead(200, { 'Content-Type': type }); fs.createReadStream(file).pipe(res);
+  res.writeHead(200, frontendHeaders(type)); fs.createReadStream(file).pipe(res);
 });
 (async () => {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -66,9 +68,9 @@ const server = http.createServer((req, res) => {
     await send('Page.enable'); await send('Runtime.enable');
     await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: output, eventsEnabled: true });
     await send('Emulation.setDeviceMetricsOverride', { width: 1360, height: 1000, deviceScaleFactor: 1, mobile: false });
-    const draft = { cliente: customer, itens: [{ produto: product, quantidade: 1, preco: 83.71, desconto: 0 }], pagamentos: [{ id: 1, forma: 'Pix', valor: 83.71 }], tipo: 'Venda', vendedor: '', emitir: true, modelo: '55', finalidade: 'Normal', natureza: 'Venda de mercadoria adquirida ou recebida de terceiros', cfop: '5102', serie: '1', desconto: 0, frete: 0, despesas: 0, observacoes: '', csosn: '102' };
+    const draft = { cliente: customer, itens: [{ produto: product, quantidade: 1, preco: 83.71, desconto: 0 }], pagamentos: [{ id: 1, forma: 'Dinheiro', valor: 83.71 }], tipo: 'Venda', vendedor: '', emitir: true, modelo: '55', finalidade: 'Normal', natureza: 'Venda de mercadoria adquirida ou recebida de terceiros', cfop: '5102', serie: '1', desconto: 0, frete: 0, despesas: 0, observacoes: '', csosn: '102' };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.origin === ${JSON.stringify(origin)}) localStorage.setItem('uniflow:certificado:empresa-1:usuario-visual-1', ${JSON.stringify(JSON.stringify(certificate))}); if (location.origin === ${JSON.stringify(origin)}) localStorage.setItem('uniflow:venda:rascunho:empresa-1:usuario-visual-1', ${JSON.stringify(JSON.stringify(draft))});` });
-    await send('Page.navigate', { url: origin + '/app/vendas' });
+    await loadFiscalCertificate(send, evaluate, waitFor, origin, '/app/vendas');
     await waitFor("!!document.querySelector('.finish-button') && !document.querySelector('.sales-page > .notice.error')");
     await evaluate("document.querySelector('.finish-button').click(); true");
     await waitFor("document.querySelector('.sale-review').open && document.querySelector('[aria-label=\"Logradouro do destinatário\"]')?.value === 'Rua das Indústrias'");

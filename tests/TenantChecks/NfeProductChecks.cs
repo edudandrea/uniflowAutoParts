@@ -134,7 +134,7 @@ internal static class NfeProductChecks
             Check((await db.Estoques.SingleAsync(m => m.ItemId == notaFracionada.Itens.Single().ProdutoId)).Quantidade == 1.25m,
                 "Importacao arredondou quantidade fracionaria do XML.");
         }
-        var outraEmpresa = Created(await Import(Nota(1, "12345678000195", filtro), 2));
+        var outraEmpresa = Created(await Import(Nota(1, "12345678000195", filtro).Replace("00000000000001", "00000000000002"), 2));
         Check(outraEmpresa.Itens.Single().ProdutoId != filtroId, "Cadastro automatico associou produto de outra empresa.");
         await using (var db = new AppDbContext(options, Tenant(2)))
         {
@@ -181,6 +181,26 @@ internal static class NfeProductChecks
             Check((await new EstoqueImportacaoController(db).CadastrarProdutosPendentes(antigaId, 2)).Result is NotFoundResult,
                 "Cadastro pendente acessou nota de outra empresa.");
         }
+        await using (var db = new AppDbContext(await NfeTestDatabase.CreateAsync(1), Tenant(1)))
+        {
+            var linha = new string(' ', 179).ToCharArray();
+            "002147000001".CopyTo(0, linha, 0, 12);
+            "Filtro de teste".CopyTo(0, linha, 12, 15);
+            "FILTRO".CopyTo(0, linha, 35, 6);
+            async Task<IActionResult?> ImportarFabricante()
+            {
+                await using var stream = new MemoryStream(Encoding.Latin1.GetBytes(linha));
+                var arquivo = new FormFile(stream, 0, stream.Length, "arquivo", "stellantis.txt");
+                return (await new ProdutosController(db).ImportarFabricante(1, "STELLANTIS", true, arquivo, default)).Result;
+            }
+            Check(await ImportarFabricante() is BadRequestObjectResult && !await db.Marcas.AnyAsync(),
+                "Importação Stellantis gravou cadastro sem nenhum registro com preço válido.");
+            "0000000000012750".CopyTo(0, linha, 163, 16);
+            Check(await ImportarFabricante() is OkObjectResult, "Não importou registro Stellantis válido.");
+            var produto = await db.CadastroItens.Include(p => p.Marca).Include(p => p.Categoria).SingleAsync();
+            Check(produto.Custo == 127.50 && produto.Preco == 127.50 && produto.Marca?.Nome == "Stellantis" &&
+                produto.Categoria?.Nome == "Stellantis FILTRO", "Importação Stellantis perdeu o preço ou os vínculos do produto.");
+        }
         Console.WriteLine($"NF-e automatic product checks: {checks} passed. Banco descartavel local.");
     }
 
@@ -190,8 +210,17 @@ internal static class NfeProductChecks
             new XElement("cEAN", ean ?? "SEM GTIN"), new XElement("uCom", "UN"), new XElement("qCom", "2"),
             new XElement("vUnCom", "12.50"), new XElement("vProd", "25.00")));
 
-    private static string Nota(int numero, string documento, params XElement[] itens) =>
-        new XElement("nfeProc", new XElement("NFe", new XElement("infNFe", new XAttribute("Id", "NFe" + new string((char)('0' + numero), 44)),
-            new XElement("ide", new XElement("mod", "55"), new XElement("nNF", numero)),
-            new XElement("emit", new XElement("CNPJ", documento), new XElement("xNome", "Fornecedor de teste")), itens))).ToString();
+    private static string Nota(int numero, string documento, params XElement[] itens)
+    {
+        var chave = new string((char)('0' + numero), 44);
+        var nota = new XElement("nfeProc",
+            new XElement("NFe", new XElement("infNFe", new XAttribute("Id", "NFe" + chave),
+                new XElement("ide", new XElement("mod", "55"), new XElement("nNF", numero), new XElement("tpAmb", 1), new XElement("tpNF", 1)),
+                new XElement("emit", new XElement("CNPJ", documento), new XElement("xNome", "Fornecedor de teste")),
+                new XElement("dest", new XElement("CNPJ", "00000000000001")), itens.Select(item => new XElement(item)))),
+            new XElement("protNFe", new XElement("infProt", new XElement("chNFe", chave), new XElement("tpAmb", 1),
+                new XElement("nProt", "135260000000001"), new XElement("cStat", 100))));
+        foreach (var element in nota.DescendantsAndSelf()) element.Name = NotaFiscalXml.Ns + element.Name.LocalName;
+        return nota.ToString();
+    }
 }

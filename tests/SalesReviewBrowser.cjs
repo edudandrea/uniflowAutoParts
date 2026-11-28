@@ -48,7 +48,7 @@ const server = http.createServer((req, res) => {
     const waitFor = async expression => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await pause(100); } throw Error('Timeout: ' + expression); };
     await send('Page.enable'); await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1360, height: 1000, deviceScaleFactor: 1, mobile: false });
-    const draft = { cliente: customer, itens: [{ produto: product, quantidade: 1, preco: 83.71, desconto: 0 }], pagamentos: [{ id: 1, forma: 'Pix', valor: 83.71 }], tipo: 'Venda', vendedor: '', emitir: true, modelo: '55', finalidade: 'Normal', natureza: 'Venda de mercadoria adquirida ou recebida de terceiros', cfop: '5102', serie: '1', desconto: 0, frete: 0, despesas: 0, observacoes: '', csosn: '102' };
+    const draft = { cliente: customer, itens: [{ produto: product, quantidade: 1, preco: 83.71, desconto: 0 }], pagamentos: [{ id: 1, forma: 'Dinheiro', valor: 83.71 }], tipo: 'Venda', vendedor: '', emitir: true, modelo: '55', finalidade: 'Normal', natureza: 'Venda de mercadoria adquirida ou recebida de terceiros', cfop: '5102', serie: '1', desconto: 0, frete: 0, despesas: 0, observacoes: '', csosn: '102' };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.origin === ${JSON.stringify(origin)}) localStorage.setItem('uniflow:venda:rascunho:empresa-1:usuario-visual-1', ${JSON.stringify(JSON.stringify(draft))});` });
     await send('Page.navigate', { url: origin + '/app/vendas' });
     await waitFor("!!document.querySelector('.finish-button') && !document.querySelector('.sales-page > .notice.error')");

@@ -56,6 +56,9 @@ namespace back.Data
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            ConfigurarPagamentos(modelBuilder);
+            ConfigurarCertificados(modelBuilder);
+            ConfigurarCertificados(modelBuilder);
             modelBuilder.Entity<ConfiguracaoFiscal>(entity =>
             {
                 entity.HasKey(e => e.EmpresaId);

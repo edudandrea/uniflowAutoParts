@@ -12,7 +12,8 @@ namespace back.Controllers;
 
 [ApiController]
 [Route("api/notas-fiscais")]
-public class NotasFiscaisController(AppDbContext db, SefazEventosService sefaz, NfeAutorizacaoService autorizacao, EmpresaLogoService logos) : ControllerBase
+public class NotasFiscaisController(AppDbContext db, SefazEventosService sefaz, NfeAutorizacaoService autorizacao, EmpresaLogoService logos,
+    CertificadoFiscalService certificados) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<NotaFiscalListaResponse>> Listar(
@@ -48,7 +49,7 @@ public class NotasFiscaisController(AppDbContext db, SefazEventosService sefaz, 
             var inicio = DateTime.SpecifyKind(de.Value.ToDateTime(TimeOnly.MinValue).AddHours(3), DateTimeKind.Utc);
             query = query.Where(n => n.Emissao >= inicio);
         }
-        if (ate.HasValue)
+        if (ate.HasValue && ate.Value != DateOnly.MaxValue)
         {
             var fim = DateTime.SpecifyKind(ate.Value.AddDays(1).ToDateTime(TimeOnly.MinValue).AddHours(3), DateTimeKind.Utc);
             query = query.Where(n => n.Emissao < fim);
@@ -194,7 +195,7 @@ public class NotasFiscaisController(AppDbContext db, SefazEventosService sefaz, 
             if (nota is null) return NotFound();
             var bloqueio = SefazEventosService.Bloqueio(new NotaFiscal { ChaveAcesso = nota.ChaveAcesso, Ambiente = nota.Ambiente, Situacao = "Autorizada" });
             if (bloqueio is not null) return Conflict(bloqueio);
-            using var certificate = SefazEventosService.CarregarCertificado(request.Base64, request.Password);
+            using var certificate = await certificados.CarregarAsync(request.Base64, request.Password, token);
             NfeAssinatura.ValidarTitular(certificate, nota.ChaveAcesso.Substring(6, 14));
             if (nota.XmlEnvioNfe.Length > 0 && nota.Situacao == "Processando" && nota.Recibo.Length > 0)
             {
@@ -234,7 +235,7 @@ public class NotasFiscaisController(AppDbContext db, SefazEventosService sefaz, 
         }
         catch (Exception error) when (error is ArgumentException or CryptographicException)
         { return Problem(statusCode: 400, detail: error is CryptographicException ? "Certificado A1 invalido ou senha incorreta." : error.Message); }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or XmlException)
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or XmlException)
         { return Problem(statusCode: 502, detail: "Nao foi possivel confirmar a situacao na SEFAZ. A mesma nota deve ser consultada novamente."); }
     }
 
@@ -251,7 +252,7 @@ public class NotasFiscaisController(AppDbContext db, SefazEventosService sefaz, 
             var bloqueio = tipo == "110111" ? SefazEventosService.BloqueioCancelamento(nota) : SefazEventosService.Bloqueio(nota);
             if (bloqueio is not null) return Conflict(bloqueio);
             if (nota.Eventos.Any(e => e.Situacao is "Pendente" or "Indeterminado")) return Conflict("Existe evento sem confirmacao. Consulte a SEFAZ antes de enviar outro evento.");
-            using var certificate = SefazEventosService.CarregarCertificado(request.Base64, request.Password);
+            using var certificate = await certificados.CarregarAsync(request.Base64, request.Password, token);
             var sequencia = nota.Eventos.Where(e => e.Tipo == tipo && e.Situacao == "Confirmado").Select(e => e.Sequencia).DefaultIfEmpty(0).Max() + 1;
             var evento = new NotaFiscalEvento { NotaFiscalId = nota.Id, Tipo = tipo, Sequencia = sequencia, Texto = request.Texto?.Trim() ?? "" };
             evento.XmlEnvio = SefazEventosService.CriarEvento(nota, tipo, sequencia, evento.Texto, certificate);
@@ -267,7 +268,7 @@ public class NotasFiscaisController(AppDbContext db, SefazEventosService sefaz, 
                 if (!result.Confirmado) return Problem(statusCode: 422, detail: $"SEFAZ {result.Codigo}: {result.Motivo}");
                 return Ok(new NotaFiscalEventoResponse(result.Codigo, result.Motivo, result.Protocolo, sequencia));
             }
-            catch (Exception error) when (error is HttpRequestException or TaskCanceledException or XmlException)
+            catch (Exception error) when (error is HttpRequestException or OperationCanceledException or XmlException)
             {
                 evento.Situacao = "Indeterminado"; evento.Motivo = "Sem confirmacao de processamento. Consulte a SEFAZ antes de reenviar.";
                 await db.SaveChangesAsync(CancellationToken.None);

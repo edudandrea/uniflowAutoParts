@@ -6,7 +6,7 @@ Em **Configurações > Certificado e Tributações**, selecione o ambiente, salv
 
 A série e o próximo número são mantidos no banco por empresa e ambiente. Antes da primeira emissão, confira a numeração já utilizada em outros emissores. O sistema impede retroceder a sequência conhecida localmente; ele não conhece automaticamente os números emitidos em outros sistemas. A migração é aplicada pelo backend ao iniciar.
 
-O certificado A1 é carregado na aplicação e enviado somente para assinar e autenticar as solicitações. O backend não grava o PFX nem sua senha nas notas, eventos ou configurações fiscais. O armazenamento local do certificado já existente na aplicação continua sujeito à sessão do usuário; rascunhos fiscais não incluem o certificado.
+Cadastre o A1 uma vez em **Configurações > Certificado e Tributações**. O backend guarda o arquivo e a senha criptografados por usuário e empresa, para uso nas próximas sessões até a expiração, substituição ou remoção. O frontend recebe apenas o nome e a validade. Preserve o volume configurado em `HubAuth__DataProtectionPath` e suas chaves ao atualizar a API, pois são necessárias para recuperar os certificados gravados.
 
 ## Autorizar uma venda
 

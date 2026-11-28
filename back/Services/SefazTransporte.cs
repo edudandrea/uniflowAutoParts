@@ -11,6 +11,7 @@ public class SefazTransporte(ILogger<SefazTransporte>? logger = null)
     public virtual async Task<XDocument> EnviarAsync(string servico, int ambiente, string tipo, string xml,
         X509Certificate2 cert, CancellationToken token)
     {
+        const int maxResponseSize = 5_000_000;
         var serviceNamespace = "http://www.portalfiscal.inf.br/nfe/wsdl/" + servico;
         var action = servico switch
         {
@@ -26,26 +27,36 @@ public class SefazTransporte(ILogger<SefazTransporte>? logger = null)
         using var content = new StringContent(envelope, Encoding.UTF8, "application/soap+xml");
         content.Headers.ContentType!.Parameters.Add(new System.Net.Http.Headers.NameValueHeaderValue("action", $"\"{serviceNamespace}/{action}\""));
         var url = SefazAmbientes.UrlServico(servico, ambiente, tipo);
+        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        var operation = deadline.Token;
         var clock = Stopwatch.StartNew();
         int? httpStatus = null;
         logger?.LogInformation("SEFAZ: iniciando {Servico}, ambiente {Ambiente}, modelo {Modelo}, destino {Destino}.", servico, ambiente, tipo, url);
         try
         {
-            using var response = await client.PostAsync(url, content, token);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, operation);
             httpStatus = (int)response.StatusCode;
             response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(token);
-            using var reader = XmlReader.Create(stream, new XmlReaderSettings { Async = true, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 5_000_000 });
-            var document = await XDocument.LoadAsync(reader, LoadOptions.PreserveWhitespace, token);
+            if (response.Content.Headers.ContentLength > maxResponseSize)
+                throw new XmlException("A resposta da SEFAZ excede o tamanho permitido.");
+            await using var stream = await response.Content.ReadAsStreamAsync(operation);
+            using var cancelBody = operation.Register(stream.Dispose);
+            using var reader = XmlReader.Create(stream, new XmlReaderSettings { Async = true, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = maxResponseSize });
+            var document = await XDocument.LoadAsync(reader, LoadOptions.PreserveWhitespace, operation);
             var codes = string.Join(",", document.Descendants(NotaFiscalXml.Ns + "cStat").Select(e => e.Value).Take(5));
             logger?.LogInformation("SEFAZ: resposta de {Servico}, ambiente {Ambiente}, HTTP {HttpStatus}, cStat {Codigos}, duracao {DuracaoMs} ms.", servico, ambiente, httpStatus, codes, clock.ElapsedMilliseconds);
             return document;
         }
-        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or XmlException)
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or XmlException or IOException or ObjectDisposedException)
         {
             // Registra o diagnostico tecnico sem XML fiscal, certificado, senha ou corpo da resposta.
             logger?.LogWarning(error, "SEFAZ: falha em {Servico}, ambiente {Ambiente}, destino {Destino}, HTTP {HttpStatus}, duracao {DuracaoMs} ms, requisicao cancelada {Cancelada}, diagnostico {Diagnostico}.",
                 servico, ambiente, url, httpStatus, clock.ElapsedMilliseconds, token.IsCancellationRequested, ResumirErro(error));
+            operation.ThrowIfCancellationRequested();
+            if (error is IOException or ObjectDisposedException)
+                throw new HttpRequestException("Não foi possível ler a resposta da SEFAZ.", error);
             throw;
         }
     }

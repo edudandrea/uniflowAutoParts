@@ -1,0 +1,45 @@
+<section class="payment-settings">
+  <nav aria-label="Localização">Configurações <app-icon name="chevron-right" [size]="14" /> <strong>Formas de pagamento</strong></nav>
+  <h1><app-icon name="wallet-cards" [size]="26" /> Formas de pagamento</h1>
+
+  @if (message()) { <p class="success" role="status">{{ message() }}</p> }
+  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+  @if (!loaded() && busy()) { <p role="status">Carregando formas de pagamento…</p> }
+  @if (!loaded() && !busy()) { <button type="button" (click)="load()">Tentar novamente</button> }
+
+  @if (loaded()) {
+    <ul>
+      @for (type of types; track type.tipo) {
+        @let saved = method(type.tipo);
+        <li>
+          <div>
+            <strong>{{ type.label }}</strong>
+            <small>{{ saved ? (saved.ativa ? 'Ativa em Vendas' : 'Inativa') : 'Cadastro pendente' }}</small>
+            @if (type.tipo !== 'pix') { <small>Integração com o C6 pendente</small> }
+          </div>
+          <button type="button" [disabled]="busy()" (click)="edit(type.tipo)" [attr.aria-label]="(saved ? 'Editar ' : 'Cadastrar ') + type.label">
+            {{ saved ? 'Editar' : 'Cadastrar' }}
+          </button>
+        </li>
+      }
+    </ul>
+  }
+
+  @if (editing(); as draft) {
+    <form (ngSubmit)="save(draft)">
+      @for (type of types; track type.tipo) {
+        @if (type.tipo === draft.tipo) { <h2>{{ type.label }}</h2> }
+      }
+      @if (draft.tipo === 'pix') {
+        <label>Chave Pix <input name="chavePix" [(ngModel)]="draft.chavePix" maxlength="77" required /></label>
+        <label>Nome do recebedor <input name="nomeRecebedor" [(ngModel)]="draft.nomeRecebedor" maxlength="25" required /></label>
+        <label>Cidade do recebedor <input name="cidadeRecebedor" [(ngModel)]="draft.cidadeRecebedor" maxlength="15" required /></label>
+      }
+      <label class="check"><input name="ativa" type="checkbox" [(ngModel)]="draft.ativa" /> Exibir nas vendas</label>
+      <div class="actions">
+        <button type="button" [disabled]="busy()" (click)="editing.set(null)">Cancelar</button>
+        <button class="primary" type="submit" [disabled]="busy()">{{ busy() ? 'Salvando…' : 'Salvar' }}</button>
+      </div>
+    </form>
+  }
+</section>

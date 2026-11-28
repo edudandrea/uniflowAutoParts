@@ -471,6 +471,7 @@ export interface EmitirNfePayload {
   desconto: number; frete: number; despesas: number; observacoes: string;
   itens: Array<{ produtoId: number; quantidade: number; precoUnitario: number; descontoPercentual: number; origem: string; ncm: string; unidade: string }>;
   pagamentos: Array<{ forma: string; valor: number }>;
+  confirmacoesPix?: string[];
 }
 export interface EmissaoNfeResponse {
   id: number; numero: string; serie: string; chaveAcesso: string; ambiente: number;

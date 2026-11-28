@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using System.Security.Cryptography.X509Certificates;
+using System.Security.Claims;
 using System.Xml.Linq;
 using back.Contracts;
 using back.Controllers;
@@ -7,6 +8,7 @@ using back.Data;
 using back.Models;
 using back.Services;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -23,6 +25,8 @@ internal static class NfeEmissionChecks
         var encoded = Convert.ToBase64String(cert.Export(X509ContentType.Pfx, "fixture"));
         var credentials = new CertificadoRequest(encoded, "fixture");
         var transport = new FixtureSefaz();
+        var protection = new EphemeralDataProtectionProvider();
+        CertificadoFiscalService Certificados(AppDbContext db, int id = 1) => new(db, Tenant(id), protection);
         await using (var db = new AppDbContext(options, Tenant(1)))
         {
             var company = await db.Empresas.SingleAsync(); var source = NfeFixtures.Empresa();
@@ -32,13 +36,66 @@ internal static class NfeEmissionChecks
             var product = NfeFixtures.Produto(); product.Marca = new Marca { TenantId = 1, Nome = "Marca de teste" }; product.Categoria = new Categoria { TenantId = 1, Nome = "Categoria de teste" };
             db.CadastroItens.Add(product); db.Clientes.Add(NfeFixtures.Cliente()); await db.SaveChangesAsync();
         }
-        EmissaoNfeController Controller(AppDbContext db, int tenant = 1) => new(db, Tenant(tenant), new NfeAutorizacaoService(transport), new SefazEventosService(transport));
-        EmitirNfeRequest Request() => NfeFixtures.Request() with { Base64 = encoded, Password = "fixture" };
+        EmissaoNfeController Controller(AppDbContext db, int tenant = 1) => new(db, Tenant(tenant), new NfeAutorizacaoService(transport), new SefazEventosService(transport), Certificados(db, tenant));
+        EmitirNfeRequest Request() => NfeFixtures.Request() with { Base64 = encoded, Password = "fixture", Pagamentos = [new("Dinheiro", 40)] };
         EmissaoNfeResponse Result(IActionResult result) => result is OkObjectResult { Value: EmissaoNfeResponse response } ? response : throw new Exception("Emissao falhou: " + (result as ObjectResult)?.Value);
-        var request = Request();
+        await using (var db = new AppDbContext(options, Tenant(1)))
+        {
+            var settings = new FiscalController(db, Tenant(1), Certificados(db));
+            await using var file = new MemoryStream(Convert.FromBase64String(encoded));
+            Check(await settings.SalvarCertificado(new FormFile(file, 0, file.Length, "arquivo", "teste.pfx"), "fixture", default) is OkObjectResult,
+                "Não cadastrou o certificado fiscal.");
+            var saved = await db.CertificadosFiscais.SingleAsync();
+            var cipher = System.Text.Encoding.UTF8.GetString(saved.CredenciaisProtegidas);
+            Check(!cipher.Contains(encoded) && !cipher.Contains("fixture"), "Certificado ou senha gravados em texto aberto.");
+        }
+        await using (var db = new AppDbContext(options, Tenant(2)))
+        {
+            Check(await Certificados(db, 2).ObterAsync(default) is null, "Outra empresa leu o certificado salvo.");
+        }
+        var otherPrincipal = ChecksAuthentication.Principal(1);
+        var identity = (ClaimsIdentity)otherPrincipal.Identity!;
+        identity.RemoveClaim(identity.FindFirst(HubAuthentication.UsuarioClaim)!);
+        identity.AddClaim(new Claim(HubAuthentication.UsuarioClaim, "99"));
+        var otherUser = new TenantContext(new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = otherPrincipal } });
+        await using (var db = new AppDbContext(options, otherUser))
+        {
+            Check(await new CertificadoFiscalService(db, otherUser, protection).ObterAsync(default) is null,
+                "Outro usuário da empresa leu o certificado salvo.");
+        }
+        var request = Request() with { Pagamentos = [new("Pix", 40)], Base64 = null, Password = null };
         EmissaoNfeResponse first;
         await using (var db = new AppDbContext(options, Tenant(1)))
         {
+            var controller = Controller(db);
+            Check(await Certificados(db).ObterAsync(default) is { NomeArquivo: "teste.pfx" },
+                "O certificado não foi recuperado em uma nova instância do contexto.");
+            Check(await controller.Emitir(request, default) is BadRequestObjectResult && transport.Authorizations == 0,
+                "Emitiu uma NF-e antes da confirmação Pix.");
+            foreach (var forma in new[] { "Cartão de crédito", "Cartão de débito", "Boleto" })
+                Check(await controller.Emitir(request with { Pagamentos = [new(forma, 40)] }, default) is BadRequestObjectResult &&
+                    transport.Authorizations == 0, "Emitiu uma NF-e sem retorno do C6.");
+            var pagamentos = new PagamentosController(db, Tenant(1));
+            Check((await pagamentos.Salvar("pix", new(true, "pix@example.test", "Loja de Peças", "São Paulo"), default)).Result is OkObjectResult,
+                "Não cadastrou a forma de pagamento Pix.");
+            var pagamentoId = Guid.NewGuid();
+            var qr = (await pagamentos.QrCode(pagamentoId, 40, default)).Result is OkObjectResult { Value: PixQrResponse response }
+                ? response : throw new Exception("Não gerou QR Code Pix.");
+            Check(qr.Payload.Contains("0014br.gov.bcb.pix0116pix@example.test") && qr.Payload.Contains("540540.00") &&
+                qr.Payload.Contains("5913LOJA DE PECAS6009SAO PAULO") &&
+                Convert.FromBase64String(qr.PngBase64).AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
+                "QR Code Pix não contém dados válidos da cobrança.");
+            var confirmacao = new ConfirmarPixRequest(pagamentoId, request.SolicitacaoId, request.ClienteId, 40, qr.Codigo);
+            Check(await pagamentos.ConfirmarPix(confirmacao with { Valor = 41 }, default) is BadRequestObjectResult,
+                "Aceitou confirmação de valor diferente do QR Code.");
+            Check(await pagamentos.ConfirmarPix(confirmacao, default) is NoContentResult &&
+                await pagamentos.ConfirmarPix(confirmacao, default) is NoContentResult && await db.ConfirmacoesPix.CountAsync() == 1,
+                "Confirmação Pix não foi persistida de forma idempotente.");
+            request = request with { ConfirmacoesPix = [pagamentoId] };
+            Check(await controller.Emitir(request with { SolicitacaoId = Guid.NewGuid() }, default) is BadRequestObjectResult &&
+                await controller.Emitir(request with { Pagamentos = [new("Pix", 41)] }, default) is BadRequestObjectResult &&
+                await controller.Emitir(request with { Pagamentos = [new("Dinheiro", 40)], ConfirmacoesPix = [] }, default) is BadRequestObjectResult,
+                "Permitiu reutilizar, alterar ou ignorar um recebimento confirmado.");
             first = Result(await Controller(db).Emitir(request, default));
             Check(first.Situacao == "Autorizada" && first.Ambiente == 1 && first.Protocolo.Length == 15, "Nao confirmou a autorizacao de producao.");
         }
@@ -46,7 +103,7 @@ internal static class NfeEmissionChecks
         {
             Check((await db.Estoques.SingleAsync()).Quantidade == 2 && (await db.Estoques.SingleAsync()).Tipo == "Saida", "Autorizacao nao baixou o estoque.");
             Check((await db.NotasFiscais.SingleAsync()).Xml.Contains("nfeProc"), "Nao persistiu XML protocolado.");
-            var downloads = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos);
+            var downloads = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos, Certificados(db));
             var xmlDownload = await downloads.Baixar(first.Id, "xml", 1, default) as FileContentResult;
             Check(xmlDownload is { ContentType: "application/xml" } && System.Text.Encoding.UTF8.GetString(xmlDownload.FileContents) == (await db.NotasFiscais.SingleAsync()).Xml, "Download alterou XML autorizado.");
             var pdfDownload = await downloads.Baixar(first.Id, "pdf", 1, default) as FileContentResult;
@@ -79,7 +136,7 @@ internal static class NfeEmissionChecks
             Check(replay.Id == first.Id && transport.Authorizations == 1, "Repetir a mesma solicitacao retransmitiu a NF-e.");
             Check(await Controller(db).Emitir(request with { Observacoes = "Dados alterados" }, default) is ConflictObjectResult, "Reutilizou solicitacao com outros dados.");
             Check(await Controller(db).Emitir(request with { Csosn = "102" }, default) is ConflictObjectResult, "Reutilizou solicitacao com CSOSN alterado.");
-            var eventos = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos);
+            var eventos = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos, Certificados(db));
             Check(await eventos.Cancelar(first.Id, 1, new("Cancelamento solicitado pelo cliente", encoded, "fixture"), default) is BadRequestObjectResult, "Cancelou sem confirmar nao circulacao.");
             Check(await eventos.Corrigir(first.Id, 1, new("Corrigir observacao de entrega no portao dois", encoded, "fixture"), default) is OkObjectResult, "Nao registrou CC-e de producao.");
             Check(await eventos.Corrigir(first.Id, 1, new("Corrigir entrega no portao dois e horario combinado", encoded, "fixture"), default) is OkObjectResult, "Nao registrou segunda CC-e.");
@@ -102,7 +159,7 @@ internal static class NfeEmissionChecks
         {
             pending = Result(await Controller(db).Emitir(timedOut, default));
             Check(pending.Situacao == "Processando", "Timeout confirmou nota sem protocolo.");
-            var downloads = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos);
+            var downloads = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos, Certificados(db));
             Check(await downloads.Baixar(pending.Id, "pdf", 1, default) is ConflictObjectResult && await downloads.Baixar(pending.Id, "xml", 1, default) is ConflictObjectResult, "Liberou download de nota sem autorizacao.");
             Check(await db.Estoques.CountAsync() == 3 && await db.Estoques.Where(e => e.NotaFiscalItem!.NotaFiscalId == pending.Id).SumAsync(e => e.Quantidade) == 2, "Venda pendente nao baixou a quantidade registrada.");
         }
@@ -111,7 +168,7 @@ internal static class NfeEmissionChecks
             Check(Result(await Controller(db).Emitir(timedOut, default)).Id == pending.Id && transport.Authorizations == 2, "Timeout gerou nova chave ao repetir solicitacao.");
             Check(Result(await Controller(db).Consultar(pending.Id, credentials, default)).Situacao == "Autorizada", "Consulta nao recuperou autorizacao apos timeout.");
             Check(await db.Estoques.CountAsync() == 3, "Recuperacao nao baixou estoque uma unica vez.");
-            var eventos = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos);
+            var eventos = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos, Certificados(db));
             transport.TimeoutEventAfter = true;
             Check(await eventos.Corrigir(pending.Id, 1, new("Corrigir entrega no portao lateral da empresa", encoded, "fixture"), default) is ObjectResult { StatusCode: 502 }, "Timeout de evento nao manteve estado indeterminado.");
             Check(await eventos.Corrigir(pending.Id, 1, new("Corrigir entrega no portao lateral novamente", encoded, "fixture"), default) is ConflictObjectResult, "Permitiu outro evento sem reconciliar o anterior.");
@@ -131,7 +188,7 @@ internal static class NfeEmissionChecks
         await using (var db = new AppDbContext(options, Tenant(2)))
         {
             Check(await Controller(db, 2).Consultar(first.Id, credentials, default) is NotFoundResult, "Consulta acessou nota de outra empresa.");
-            var downloads = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos);
+            var downloads = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos, Certificados(db));
             Check(await downloads.Baixar(first.Id, "pdf", 2, default) is NotFoundObjectResult, "Download PDF acessou outra empresa.");
         }
         using var wrong = NfeFixtures.Certificate("98765432000199");
@@ -182,7 +239,7 @@ internal static class NfeEmissionChecks
             decimal Net() => db.Estoques.AsEnumerable().Sum(e => e.Tipo == "Saida" ? e.Quantidade : -e.Quantidade);
             var baseline = Net();
             transport.RejectNext = "203";
-            var venda = Request() with { Itens = [new(1, 3.5m, 20, 0), new(2, 2, 20, 0)], Pagamentos = [new("Pix", 110)] };
+            var venda = Request() with { Itens = [new(1, 3.5m, 20, 0), new(2, 2, 20, 0)], Pagamentos = [new("Dinheiro", 110)] };
             var rejeitada = Result(await Controller(db).Emitir(venda, default));
             Check(rejeitada.Situacao == "Rejeitada" && Net() == baseline + 5.5m, "Venda registrada nao baixou quantidades fracionadas e todos os produtos.");
             var revision = venda with { SolicitacaoId = Guid.NewGuid(), VendaOrigemId = rejeitada.Id, Csosn = "102" };
@@ -190,13 +247,13 @@ internal static class NfeEmissionChecks
             var revisada = Result(await Controller(db).Emitir(revision, default));
             Check(Net() == baseline + 5.5m, "Revisao fiscal repetiu a baixa da mesma venda.");
             Check(await Controller(db).Reenviar(rejeitada.Id, credentials, default) is ConflictObjectResult, "Reenviou tentativa substituida por revisao.");
-            var reduced = revision with { SolicitacaoId = Guid.NewGuid(), Itens = [new(1, 1.25m, 20, 0)], Pagamentos = [new("Pix", 25)] };
+            var reduced = revision with { SolicitacaoId = Guid.NewGuid(), Itens = [new(1, 1.25m, 20, 0)], Pagamentos = [new("Dinheiro", 25)] };
             var aprovada = Result(await Controller(db).Emitir(reduced, default));
             Check(aprovada.Situacao == "Autorizada" && Net() == baseline + 1.25m, "Correcao da venda nao ajustou produto removido e quantidade reduzida.");
             var replay = Result(await Controller(db).Emitir(reduced, default));
             Check(replay.Id == aprovada.Id && Net() == baseline + 1.25m, "Repeticao da revisao alterou estoque.");
             Check(await Controller(db).Emitir(reduced with { SolicitacaoId = Guid.NewGuid() }, default) is ConflictObjectResult, "Criou outra revisao de venda autorizada.");
-            var eventos = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos);
+            var eventos = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos, Certificados(db));
             transport.TimeoutEventAfter = true;
             Check(await eventos.Cancelar(aprovada.Id, 1, new("Cancelamento solicitado pelo cliente", encoded, "fixture", true), default) is ObjectResult { StatusCode: 502 } && Net() == baseline + 1.25m, "Estornou antes de confirmar o cancelamento na SEFAZ.");
             Check(await eventos.Consultar(aprovada.Id, 1, credentials, default) is OkObjectResult && Net() == baseline, "Cancelamento recuperado nao devolveu a quantidade restante da venda.");

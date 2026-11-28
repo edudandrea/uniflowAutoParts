@@ -3,6 +3,7 @@ using back.Data;
 using back.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using System.Globalization;
 using System.Text;
 
@@ -45,7 +46,8 @@ public class ProdutosController(AppDbContext db) : ControllerBase
         var totalAtivos = await query.CountAsync(produto => produto.Ativo);
         var produtos = await query
             .OrderBy(produto => produto.Descricao)
-            .Skip((pagina - 1) * tamanhoPagina)
+            .ThenBy(produto => produto.Id)
+            .Skip((int)Math.Min((long)(pagina - 1) * tamanhoPagina, total))
             .Take(tamanhoPagina)
             .Select(produto => new ProdutoResponse(
                 produto.Id,
@@ -162,7 +164,8 @@ public class ProdutosController(AppDbContext db) : ControllerBase
         [FromForm] int empresaId,
         [FromForm] string fabricante,
         [FromForm] bool atualizarPrecos,
-        [FromForm] IFormFile arquivo)
+        [FromForm] IFormFile arquivo,
+        CancellationToken token)
     {
         if (empresaId <= 0)
         {
@@ -181,8 +184,6 @@ public class ProdutosController(AppDbContext db) : ControllerBase
         }
 
         var erros = new List<string>();
-        var criados = 0;
-        var atualizados = 0;
         var lidas = 0;
         var ignoradas = 0;
         var itensPorSku = new Dictionary<int, StellantisItem>();
@@ -190,7 +191,7 @@ public class ProdutosController(AppDbContext db) : ControllerBase
         using var stream = arquivo.OpenReadStream();
         using var reader = new StreamReader(stream, Encoding.Latin1, detectEncodingFromByteOrderMarks: true);
 
-        while (await reader.ReadLineAsync() is { } line)
+        while (await reader.ReadLineAsync(token) is { } line)
         {
             lidas++;
 
@@ -213,23 +214,49 @@ public class ProdutosController(AppDbContext db) : ControllerBase
             itensPorSku[item.CodigoProduto] = item;
         }
 
-        var marca = await ObterOuCriarMarca(empresaId, "Stellantis", "STELLANTIS");
-        var categoriasPorCodigo = await db.Categorias
-            .Where(categoria => categoria.TenantId == empresaId && categoria.Nome.StartsWith("Stellantis "))
-            .ToDictionaryAsync(categoria => categoria.Nome, StringComparer.OrdinalIgnoreCase);
+        if (itensPorSku.Count == 0)
+            return BadRequest("O arquivo não contém registros Stellantis válidos.");
 
-        foreach (var categoriaCodigo in itensPorSku.Values.Select(item => item.CategoriaCodigo).Distinct())
+        (int Criados, int Atualizados) resultado;
+        try
         {
-            await ObterOuCriarCategoria(empresaId, categoriaCodigo, categoriasPorCodigo);
+            resultado = await db.Database.CreateExecutionStrategy().ExecuteAsync(
+                () => GravarImportacao(empresaId, atualizarPrecos, itensPorSku, token));
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            return Conflict("O cadastro mudou durante a importação. Tente importar o arquivo novamente.");
+        }
+
+        return Ok(new ImportarProdutosFabricanteResponse(
+            "Stellantis", arquivo.FileName, lidas, resultado.Criados, resultado.Atualizados, ignoradas, erros,
+            Array.Empty<ProdutoResponse>()));
+    }
+
+    private async Task<(int Criados, int Atualizados)> GravarImportacao(
+        int empresaId, bool atualizarPrecos, Dictionary<int, StellantisItem> itensPorSku, CancellationToken token)
+    {
+        db.ChangeTracker.Clear();
+        await using var transacao = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(token) : null;
+        var criados = 0;
+        var atualizados = 0;
+        var marca = await ObterOuCriarMarca(empresaId, "Stellantis", "STELLANTIS", token);
+        var categorias = await db.Categorias.Where(c => c.TenantId == empresaId && c.CategoriaPaiId == null &&
+            c.Nome.StartsWith("Stellantis ")).OrderBy(c => c.Id).ToListAsync(token);
+        var categoriasPorNome = categorias.GroupBy(c => c.Nome, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(grupo => grupo.Key, grupo => grupo.First(), StringComparer.OrdinalIgnoreCase);
+        foreach (var categoriaCodigo in itensPorSku.Values.Select(item => item.CategoriaCodigo).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            GarantirCategoria(empresaId, categoriaCodigo, categoriasPorNome);
         }
 
         var produtosPorSku = await db.CadastroItens
             .Where(produto => produto.EmpresaId == empresaId)
-            .ToDictionaryAsync(produto => produto.SKU);
+            .ToDictionaryAsync(produto => produto.SKU, token);
 
         foreach (var item in itensPorSku.Values)
         {
-            var categoria = categoriasPorCodigo[$"Stellantis {item.CategoriaCodigo}"];
+            var categoria = categoriasPorNome[$"Stellantis {item.CategoriaCodigo}"];
             var produto = produtosPorSku.GetValueOrDefault(item.CodigoProduto);
 
             if (produto is null)
@@ -291,24 +318,16 @@ public class ProdutosController(AppDbContext db) : ControllerBase
             }
         }
 
-        await db.SaveChangesAsync();
-
-        return Ok(new ImportarProdutosFabricanteResponse(
-            "Stellantis",
-            arquivo.FileName,
-            lidas,
-            criados,
-            atualizados,
-            ignoradas,
-            erros,
-            Array.Empty<ProdutoResponse>()));
+        await db.SaveChangesAsync(token);
+        if (transacao is not null) await transacao.CommitAsync(token);
+        return (criados, atualizados);
     }
 
-    private async Task<Marca> ObterOuCriarMarca(int empresaId, string nome, string codigo)
+    private async Task<Marca> ObterOuCriarMarca(int empresaId, string nome, string codigo, CancellationToken token)
     {
         var marca = await db.Marcas.FirstOrDefaultAsync(marca =>
             marca.TenantId == empresaId &&
-            (marca.Codigo == codigo || marca.Nome.ToLower() == nome.ToLower()));
+            (marca.Codigo == codigo || marca.Nome.ToLower() == nome.ToLower()), token);
 
         if (marca is not null)
         {
@@ -326,22 +345,19 @@ public class ProdutosController(AppDbContext db) : ControllerBase
         };
 
         db.Marcas.Add(marca);
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(token);
         return marca;
     }
 
-    private async Task<Categoria> ObterOuCriarCategoria(
+    private void GarantirCategoria(
         int empresaId,
         string categoriaCodigo,
         Dictionary<string, Categoria> categoriasPorNome)
     {
         var nome = $"Stellantis {categoriaCodigo}";
-        if (categoriasPorNome.TryGetValue(nome, out var categoria))
-        {
-            return categoria;
-        }
+        if (categoriasPorNome.ContainsKey(nome)) return;
 
-        categoria = new Categoria
+        var categoria = new Categoria
         {
             TenantId = empresaId,
             Nome = nome,
@@ -353,9 +369,7 @@ public class ProdutosController(AppDbContext db) : ControllerBase
         };
 
         db.Categorias.Add(categoria);
-        await db.SaveChangesAsync();
         categoriasPorNome[nome] = categoria;
-        return categoria;
     }
 
     private static bool TryParseStellantis(string line, out StellantisItem item, out string erro)
@@ -374,7 +388,12 @@ public class ProdutosController(AppDbContext db) : ControllerBase
         var categoriaCodigo = Campo(line, 35, 6);
         var ncm = Inteiro(line, 41, 8);
         var origem = Campo(line, 49, 1);
-        var preco = DecimalCentavos(line, 163, 16);
+        if (!long.TryParse(Campo(line, 163, 16), NumberStyles.None, CultureInfo.InvariantCulture, out var centavos))
+        {
+            erro = "preço ausente ou inválido.";
+            return false;
+        }
+        var preco = centavos / 100.0;
         var impostosRaw = Campo(line, 135, 26);
         var aliquotaIpi = Percentual(line, 135, 6, 2);
         var aliquotaIcms = Percentual(line, 141, 6, 3);
@@ -443,11 +462,6 @@ public class ProdutosController(AppDbContext db) : ControllerBase
     {
         var digits = new string(Campo(value, start, length).Where(char.IsDigit).ToArray());
         return int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : 0;
-    }
-
-    private static double DecimalCentavos(string value, int start, int length)
-    {
-        return Inteiro(value, start, length) / 100.0;
     }
 
     private static decimal Percentual(string value, int start, int length, int casas)

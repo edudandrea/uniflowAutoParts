@@ -1,7 +1,8 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { environment } from '../../environments/environment';
-import { FiscalCertificate, FiscalTaxSettings, FiscalEnvironment, FiscalEnvironmentSettings } from './fiscal-certificate.service';
+import { FiscalCertificateStatus, FiscalTaxSettings, FiscalEnvironment, FiscalEnvironmentSettings } from './fiscal-certificate.service';
+import { PaymentMethod, PixConfirmation, PixQr } from './payment.models';
 
 import {
   DestinatarioFiscalData, EmitenteFiscalData, EmitenteFiscalResponse, EmitirNfePayload, EmissaoNfeResponse, NotaFiscalEventoHistorico,
@@ -38,6 +39,22 @@ import {
 export class ApiService {
   private readonly http = inject(HttpClient);
   private readonly apiUrl = environment.apiUrl;
+
+  listarFormasPagamento() {
+    return this.http.get<PaymentMethod[]>(`${this.apiUrl}/formas-pagamento`);
+  }
+
+  salvarFormaPagamento(method: PaymentMethod) {
+    return this.http.put<PaymentMethod>(`${this.apiUrl}/formas-pagamento/${method.tipo}`, method);
+  }
+
+  gerarQrPix(pagamentoId: string, valor: number) {
+    return this.http.get<PixQr>(`${this.apiUrl}/formas-pagamento/pix/qrcode`, { params: { pagamentoId, valor } });
+  }
+
+  confirmarPix(payload: PixConfirmation) {
+    return this.http.post<void>(`${this.apiUrl}/formas-pagamento/pix/confirmacoes`, payload);
+  }
 
   carregarDashboard(empresaId: number, de: string, ate: string) {
     return this.http.get<DashboardResumo>(`${this.apiUrl}/dashboard`, { params: { empresaId, de, ate } });
@@ -85,9 +102,9 @@ export class ApiService {
     });
   }
 
-  registrarEventoFiscal(empresaId: number, id: number, acao: 'cancelar' | 'carta-correcao', texto: string, certificado: FiscalCertificate, confirmarNaoCirculacao = false) {
+  registrarEventoFiscal(empresaId: number, id: number, acao: 'cancelar' | 'carta-correcao', texto: string, confirmarNaoCirculacao = false) {
     return this.http.post<NotaFiscalEventoResponse>(`${this.apiUrl}/notas-fiscais/${id}/${acao}`, {
-      texto, base64: certificado.base64, password: certificado.password, confirmarNaoCirculacao,
+      texto, confirmarNaoCirculacao,
     }, { params: { empresaId } });
   }
 
@@ -99,21 +116,21 @@ export class ApiService {
     return this.http.post<{ id: number }>(`${this.apiUrl}/notas-fiscais/importar`, form);
   }
 
-  consultarNotaFiscal(empresaId: number, id: number, certificado: FiscalCertificate) {
+  consultarNotaFiscal(empresaId: number, id: number) {
     return this.http.post<{ codigo: string; motivo: string; situacao: string; pendente: boolean }>(
       `${this.apiUrl}/notas-fiscais/${id}/consultar`,
-      { base64: certificado.base64, password: certificado.password }, { params: { empresaId } },
+      {}, { params: { empresaId } },
     );
   }
 
   carregarDestinatarioFiscal(id: number) { return this.http.get<DestinatarioFiscalData>(`${this.apiUrl}/fiscal/destinatario/${id}`, { headers: { 'Cache-Control': 'no-cache' } }); }
   carregarEmitenteFiscal() { return this.http.get<EmitenteFiscalResponse>(`${this.apiUrl}/fiscal/emitente`); }
   salvarEmitenteFiscal(dados: EmitenteFiscalData) { return this.http.put<EmitenteFiscalResponse>(`${this.apiUrl}/fiscal/emitente`, dados); }
-  emitirNfe(payload: EmitirNfePayload, cert: FiscalCertificate) {
-    return this.http.post<EmissaoNfeResponse>(`${this.apiUrl}/notas-fiscais/emitir`, { ...payload, base64: cert.base64, password: cert.password });
+  emitirNfe(payload: EmitirNfePayload) {
+    return this.http.post<EmissaoNfeResponse>(`${this.apiUrl}/notas-fiscais/emitir`, payload);
   }
-  consultarAutorizacao(id: number, cert: FiscalCertificate, reenviar = false) {
-    return this.http.post<EmissaoNfeResponse>(`${this.apiUrl}/notas-fiscais/${id}/autorizacao/${reenviar ? 'reenviar' : 'consultar'}`, { base64: cert.base64, password: cert.password });
+  consultarAutorizacao(id: number, reenviar = false) {
+    return this.http.post<EmissaoNfeResponse>(`${this.apiUrl}/notas-fiscais/${id}/autorizacao/${reenviar ? 'reenviar' : 'consultar'}`, {});
   }
   listarEventosFiscais(empresaId: number, id: number) { return this.http.get<NotaFiscalEventoHistorico[]>(`${this.apiUrl}/notas-fiscais/${id}/eventos`, { params: { empresaId } }); }
   baixarEventoFiscal(empresaId: number, id: number, eventoId: number) { return this.http.get(`${this.apiUrl}/notas-fiscais/${id}/eventos/${eventoId}/xml`, { params: { empresaId }, responseType: 'blob' }); }
@@ -124,8 +141,17 @@ export class ApiService {
   salvarAmbienteFiscal(environment: FiscalEnvironment) {
     return this.http.put<FiscalEnvironmentSettings>(`${this.apiUrl}/fiscal/ambiente`, { environment });
   }
-  validarCertificado(certificate: FiscalCertificate) {
-    return this.http.post<{ validade: string }>(`${this.apiUrl}/fiscal/certificado/validar`, certificate);
+  carregarCertificado() {
+    return this.http.get<FiscalCertificateStatus | null>(`${this.apiUrl}/fiscal/certificado`);
+  }
+  salvarCertificado(arquivo: File, password: string) {
+    const form = new FormData();
+    form.append('arquivo', arquivo);
+    form.append('password', password);
+    return this.http.put<FiscalCertificateStatus>(`${this.apiUrl}/fiscal/certificado`, form);
+  }
+  removerCertificado() {
+    return this.http.delete<void>(`${this.apiUrl}/fiscal/certificado`);
   }
 
   carregarTributacao() {
@@ -136,8 +162,8 @@ export class ApiService {
     return this.http.put<FiscalTaxSettings>(`${this.apiUrl}/fiscal/tributacao`, settings);
   }
 
-  consultarStatusSefaz(certificate: FiscalCertificate) {
-    return this.http.post<{ codigo: string; motivo: string; ambiente: FiscalEnvironment }>(`${this.apiUrl}/fiscal/sefaz/status`, certificate);
+  consultarStatusSefaz() {
+    return this.http.post<{ codigo: string; motivo: string; ambiente: FiscalEnvironment }>(`${this.apiUrl}/fiscal/sefaz/status`, {});
   }
 
   listarEstoque(empresaId: number) {
