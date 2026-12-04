@@ -1,18 +1,65 @@
-<header class="page-hero">
+<nav class="breadcrumbs" aria-label="Localização">
+  <span>Configurações</span>
+  <app-icon name="chevron-right" [size]="14" />
+  <strong aria-current="page">Municípios</strong>
+</nav>
+
+<header class="municipios-header">
   <div class="title-row">
-    <app-icon class="title-icon" name="map-pin" />
-    <h1>Cadastro de Municípios</h1>
+    <span class="icon-tile"><app-icon name="map-pin" [size]="25" /></span>
+    <div>
+      <h1>Cadastro de Municípios</h1>
+      <p>Gerencie os municípios utilizados nas operações fiscais e cadastros do sistema.</p>
+    </div>
   </div>
   <button class="primary-action" type="button" (click)="abrir()" [disabled]="carregando() || !!erro()">
-    <app-icon name="plus" /> Novo município
+    <app-icon name="plus" [size]="17" /> Novo município
   </button>
 </header>
 
+<dl class="resumo" aria-label="Resumo do cadastro">
+  <div>
+    <span class="icon-tile"><app-icon name="map-pin" [size]="22" /></span>
+    <div>
+      <dt>Total de municípios</dt>
+      <dd>{{ ultimaConsulta() ? numero.format(total()) : '—' }}</dd>
+    </div>
+  </div>
+  <div>
+    <span class="icon-tile"><app-icon name="map" [size]="22" /></span>
+    <div>
+      <dt>Estados (UF)</dt>
+      <dd>{{ ultimaConsulta() ? numero.format(ufs().length) : '—' }}</dd>
+    </div>
+  </div>
+  <div>
+    <span class="icon-tile"><app-icon name="refresh-cw" [size]="22" /></span>
+    <div>
+      <dt>Última consulta</dt>
+      <dd class="data">
+        @if (ultimaConsulta(); as consulta) {
+          <time [attr.datetime]="consulta.toISOString()">{{ data.format(consulta) }} às {{ hora.format(consulta) }}</time>
+        } @else {
+          —
+        }
+      </dd>
+    </div>
+  </div>
+  <div>
+    <span class="icon-tile"><app-icon name="database" [size]="22" /></span>
+    <div>
+      <dt>Origem da base</dt>
+      <dd>IBGE</dd>
+    </div>
+  </div>
+</dl>
+
 <section class="municipios-panel" aria-label="Municípios cadastrados">
   <div class="municipios-filtros">
-    <label>
-      <span>Buscar município</span>
-      <input type="search" placeholder="Nome ou código IBGE" [value]="busca()"
+    <label class="busca">
+      <span class="sr-only">Buscar por município ou código IBGE</span>
+      <app-icon name="search" [size]="17" />
+      <input type="search" placeholder="Buscar por município ou código IBGE..." [value]="busca()"
         (input)="busca.set($any($event.target).value); pagina.set(1)" />
     </label>
     <label>
@@ -22,41 +69,119 @@
         @for (estado of ufs(); track estado) { <option [value]="estado">{{ estado }}</option> }
       </select>
     </label>
+    <label>
+      <span>Origem</span>
+      <select [value]="origem()" (change)="origem.set($any($event.target).value); pagina.set(1)">
+        <option value="">Todas</option>
+        <option value="ibge">IBGE</option>
+        <option value="manual">Cadastro manual</option>
+      </select>
+    </label>
+    <button class="clear-action" type="button" (click)="limparFiltros()" [disabled]="!busca() && !uf() && !origem()">
+      <app-icon name="sliders-horizontal" [size]="16" /> Limpar filtros
+    </button>
   </div>
 
-  @if (mensagem()) { <p class="feedback" role="status">{{ mensagem() }}</p> }
+  @if (mensagem()) { <p class="feedback success" role="status">{{ mensagem() }}</p> }
+  @if (erroAcao()) { <p class="feedback erro" role="alert">{{ erroAcao() }}</p> }
   @if (carregando()) {
     <p class="feedback" role="status">Carregando municípios…</p>
   } @else if (erro()) {
-    <p class="feedback" role="alert">{{ erro() }} <button type="button" (click)="carregar()">Tentar novamente</button></p>
+    <p class="feedback erro" role="alert">{{ erro() }} <button type="button" (click)="carregar()">Tentar novamente</button></p>
   } @else {
-    <table>
-      <thead><tr><th scope="col">Município</th><th scope="col">UF</th><th scope="col">Código IBGE</th></tr></thead>
-      <tbody>
-        @for (municipio of visiveis(); track municipio.codigoIbge) {
-          <tr><td>{{ municipio.nome }}</td><td>{{ municipio.uf }}</td><td>{{ municipio.codigoIbge }}</td></tr>
-        } @empty {
-          <tr><td colspan="3">Nenhum município encontrado.</td></tr>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Tabela de municípios">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" [attr.aria-sort]="crescente() ? 'ascending' : 'descending'">
+              <button type="button" class="sort" (click)="alternarOrdem()">
+                Município <app-icon name="chevrons-up-down" [size]="13" />
+              </button>
+            </th>
+            <th scope="col">UF</th>
+            <th scope="col">Código IBGE</th>
+            <th scope="col">Status</th>
+            <th scope="col">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (municipio of visiveis(); track municipio.codigoIbge) {
+            <tr>
+              <td>{{ municipio.nome }}</td>
+              <td><span class="badge uf">{{ municipio.uf }}</span></td>
+              <td>{{ municipio.codigoIbge }}</td>
+              <td><span class="badge status">Ativo</span></td>
+              <td>
+                <div class="acoes">
+                  <button type="button" [attr.aria-label]="'Consultar ' + municipio.nome" title="Consultar município"
+                    (click)="consultar(municipio, detalhesDialog)">
+                    <app-icon name="eye" [size]="15" />
+                  </button>
+                  <button type="button" [attr.aria-label]="'Copiar código IBGE de ' + municipio.nome" title="Copiar código IBGE"
+                    (click)="copiarCodigo(municipio.codigoIbge)">
+                    <app-icon name="copy" [size]="14" />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td class="vazio" colspan="5">Nenhum município encontrado.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <footer class="list-footer">
+      <span aria-live="polite">
+        @if (filtrados().length) {
+          Exibindo <strong>{{ numero.format(inicio() + 1) }}–{{ numero.format(inicio() + visiveis().length) }}</strong>
+          de <strong>{{ numero.format(filtrados().length) }}</strong> municípios
+        } @else {
+          Exibindo 0 municípios
         }
-      </tbody>
-    </table>
-    <footer>
-      <span>{{ filtrados().length }} municípios</span>
+      </span>
       @if (totalPaginas() > 1) {
-        <nav aria-label="Páginas de municípios">
-          <button type="button" [disabled]="pagina() === 1" (click)="pagina.set(pagina() - 1)">Anterior</button>
-          <span>Página {{ pagina() }} de {{ totalPaginas() }}</span>
-          <button type="button" [disabled]="pagina() === totalPaginas()" (click)="pagina.set(pagina() + 1)">Próxima</button>
+        <nav class="pagination" aria-label="Páginas de municípios">
+          <button class="page-step" type="button" [disabled]="pagina() === 1" (click)="pagina.set(pagina() - 1)">
+            <app-icon name="chevron-left" [size]="13" /> Anterior
+          </button>
+          <span class="page-numbers">
+            @for (item of paginas(); track item) {
+              @if (typeof item === 'number') {
+                <button type="button" [attr.aria-current]="pagina() === item ? 'page' : null"
+                  [attr.aria-label]="'Página ' + numero.format(item)" (click)="pagina.set(item)">{{ numero.format(item) }}</button>
+              } @else {
+                <span class="page-gap" aria-hidden="true">…</span>
+              }
+            }
+          </span>
+          <span class="page-compact">Página {{ numero.format(pagina()) }} de {{ numero.format(totalPaginas()) }}</span>
+          <button class="page-step" type="button" [disabled]="pagina() === totalPaginas()" (click)="pagina.set(pagina() + 1)">
+            Próxima <app-icon name="chevron-right" [size]="13" />
+          </button>
         </nav>
       }
     </footer>
   }
 </section>
 
+<dialog #detalhesDialog aria-labelledby="detalhes-municipio">
+  <h2 id="detalhes-municipio">Detalhes do município</h2>
+  @if (detalhes(); as municipio) {
+    <dl class="detalhes">
+      <div><dt>Município</dt><dd>{{ municipio.nome }}</dd></div>
+      <div><dt>UF</dt><dd>{{ municipio.uf }}</dd></div>
+      <div><dt>Código IBGE</dt><dd>{{ municipio.codigoIbge }}</dd></div>
+      <div><dt>Origem</dt><dd>{{ municipio.origem === 'ibge' ? 'IBGE' : municipio.origem === 'manual' ? 'Cadastro manual' : 'Não informada' }}</dd></div>
+    </dl>
+  }
+  <footer><button type="button" (click)="detalhesDialog.close()">Fechar</button></footer>
+</dialog>
+
 <dialog #municipioDialog aria-labelledby="novo-municipio" (cancel)="salvando() && $event.preventDefault()">
   <form [formGroup]="form" (ngSubmit)="salvar()">
     <h2 id="novo-municipio">Novo município</h2>
-    <label><span>Nome</span><input formControlName="nome" maxlength="120" required /></label>
+    <label><span>Nome</span><input formControlName="nome" maxlength="120" required [readOnly]="salvando()" /></label>
     <label>
       <span>UF</span>
       <select formControlName="uf" required>
@@ -64,11 +189,13 @@
         @for (estado of ufs(); track estado) { <option [value]="estado">{{ estado }}</option> }
       </select>
     </label>
-    <label><span>Código IBGE</span><input formControlName="codigoIbge" inputmode="numeric" maxlength="7" required /></label>
+    <label><span>Código IBGE</span><input formControlName="codigoIbge" inputmode="numeric" maxlength="7" required [readOnly]="salvando()" /></label>
     @if (erroCadastro()) { <p class="erro" role="alert">{{ erroCadastro() }}</p> }
     <footer>
       <button type="button" [disabled]="salvando()" (click)="municipioDialog.close()">Cancelar</button>
-      <button class="primary-action" type="submit" [disabled]="salvando()">{{ salvando() ? 'Salvando…' : 'Salvar município' }}</button>
+      <button class="primary-action" type="submit" [disabled]="salvando()">
+        <app-icon name="save" [size]="16" /> {{ salvando() ? 'Salvando…' : 'Salvar município' }}
+      </button>
     </footer>
   </form>
 </dialog>

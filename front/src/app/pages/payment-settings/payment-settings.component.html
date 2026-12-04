@@ -1,45 +1,224 @@
-<section class="payment-settings">
-  <nav aria-label="Localização">Configurações <app-icon name="chevron-right" [size]="14" /> <strong>Formas de pagamento</strong></nav>
-  <h1><app-icon name="wallet-cards" [size]="26" /> Formas de pagamento</h1>
+<section class="payment-settings" aria-labelledby="payment-heading">
+  <nav class="breadcrumbs" aria-label="Localização">
+    <span>Configurações</span>
+    <app-icon name="chevron-right" [size]="14" />
+    <strong aria-current="page">Formas de pagamento</strong>
+  </nav>
 
-  @if (message()) { <p class="success" role="status">{{ message() }}</p> }
-  @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
-  @if (!loaded() && busy()) { <p role="status">Carregando formas de pagamento…</p> }
-  @if (!loaded() && !busy()) { <button type="button" (click)="load()">Tentar novamente</button> }
+  <header class="page-heading">
+    <span class="icon-tile accent"><app-icon name="credit-card" [size]="24" /></span>
+    <div>
+      <h1 id="payment-heading">Formas de pagamento</h1>
+      <p>Cadastre e configure as formas de pagamento utilizadas nas vendas, recebimentos e no caixa.</p>
+    </div>
+  </header>
 
-  @if (loaded()) {
-    <ul>
-      @for (type of types; track type.tipo) {
-        @let saved = method(type.tipo);
-        <li>
-          <div>
-            <strong>{{ type.label }}</strong>
-            <small>{{ saved ? (saved.ativa ? 'Ativa em Vendas' : 'Inativa') : 'Cadastro pendente' }}</small>
-            @if (type.tipo !== 'pix') { <small>Integração com o C6 pendente</small> }
-          </div>
-          <button type="button" [disabled]="busy()" (click)="edit(type.tipo)" [attr.aria-label]="(saved ? 'Editar ' : 'Cadastrar ') + type.label">
-            {{ saved ? 'Editar' : 'Cadastrar' }}
+  @if (message()) { <p class="feedback success" role="status">{{ message() }}</p> }
+  @if (error()) { <p class="feedback error" role="alert">{{ error() }}</p> }
+
+  @if (!loaded()) {
+    @if (busy()) {
+      <p role="status">Carregando formas de pagamento…</p>
+    } @else {
+      <button class="secondary" type="button" (click)="load()">Tentar novamente</button>
+    }
+  } @else {
+    <div class="payment-layout">
+      <section class="panel method-list" aria-label="Formas de pagamento disponíveis">
+        <div class="panel-nav" role="group" aria-label="Filtrar formas de pagamento">
+          @for (item of filters; track item.id) {
+            <button type="button" [class.current]="filter() === item.id" [attr.aria-pressed]="filter() === item.id"
+              (click)="filter.set(item.id)">{{ item.label }} ({{ groups()[item.id].length }})</button>
+          }
+        </div>
+        <div class="add-action">
+          <button class="primary" type="button" [disabled]="busy() || !groups().pending.length"
+            (click)="addDialog.showModal()">
+            <app-icon name="plus" [size]="16" /> Nova forma de pagamento
           </button>
-        </li>
-      }
-    </ul>
-  }
+        </div>
 
-  @if (editing(); as draft) {
-    <form (ngSubmit)="save(draft)">
-      @for (type of types; track type.tipo) {
-        @if (type.tipo === draft.tipo) { <h2>{{ type.label }}</h2> }
+        <ul class="methods">
+          @for (entry of groups()[filter()]; track entry.tipo) {
+            @let selected = editing()?.tipo === entry.tipo;
+            <li class="method" [class.selected]="selected">
+              <button class="method-select" type="button" [disabled]="busy()" [attr.aria-pressed]="selected"
+                [attr.aria-label]="(entry.saved ? 'Editar ' : 'Cadastrar ') + entry.label"
+                (click)="edit(entry.tipo)">
+                <ng-container [ngTemplateOutlet]="methodIcon" [ngTemplateOutletContext]="{ $implicit: entry }" />
+                <span class="method-text">
+                  <strong>{{ entry.label }}</strong>
+                  <small>{{ entry.description }}</small>
+                </span>
+                <span class="badge" [class.active]="entry.saved?.ativa" [class.pending]="!entry.saved">
+                  {{ entry.saved ? (entry.saved.ativa ? 'Ativa' : 'Inativa') : 'Pendente' }}
+                </span>
+              </button>
+              <details class="method-menu" #methodMenu
+                (focusout)="closeMenuOnBlur(methodMenu, $event)"
+                (keydown.escape)="menuSummary.focus(); methodMenu.open = false">
+                <summary #menuSummary [attr.aria-label]="'Opções de ' + entry.label">
+                  <app-icon name="ellipsis" [size]="17" />
+                </summary>
+                <div class="menu-options">
+                  @for (item of sections; track item.id) {
+                    <button type="button" [disabled]="busy()"
+                      (click)="edit(entry.tipo, item.id); menuSummary.focus(); methodMenu.open = false">
+                      <app-icon [name]="item.icon" [size]="15" /> {{ item.label }}
+                    </button>
+                  }
+                </div>
+              </details>
+            </li>
+          } @empty {
+            <li class="empty">{{ filter() === 'active' ? 'Nenhuma forma de pagamento ativa.' : 'Nenhum cadastro pendente.' }}</li>
+          }
+        </ul>
+      </section>
+
+      @if (editing(); as draft) {
+        @if (editingType(); as entry) {
+          <form class="panel editor" aria-labelledby="method-heading" ngNativeValidate (ngSubmit)="save(draft)">
+            <header class="method-heading">
+              <ng-container [ngTemplateOutlet]="methodIcon" [ngTemplateOutletContext]="{ $implicit: entry }" />
+              <div class="heading-text">
+                <h2 id="method-heading">{{ entry.label }}</h2>
+                <p>{{ draft.tipo === 'pix' ? 'Configure os dados de recebimento via Pix.' : entry.description }}</p>
+              </div>
+              <label class="activation">
+                <span aria-hidden="true">{{ draft.ativa ? 'Ativa' : 'Inativa' }}</span>
+                <input class="switch" type="checkbox" role="switch" aria-label="Ativar forma de pagamento" name="ativa"
+                  [(ngModel)]="draft.ativa" [disabled]="busy() || section() !== 'settings'" />
+              </label>
+            </header>
+
+            <div class="panel-nav editor-nav" role="group" aria-label="Seções da forma de pagamento">
+              @for (item of sections; track item.id) {
+                <button type="button" [class.current]="section() === item.id" [attr.aria-pressed]="section() === item.id"
+                  [disabled]="busy()" (click)="section.set(item.id)">
+                  <app-icon [name]="item.icon" [size]="16" /> {{ item.label }}
+                </button>
+              }
+            </div>
+
+            @switch (section()) {
+              @case ('settings') {
+                <div class="editor-content">
+                  @if (draft.tipo === 'pix') {
+                    <div class="pix-fields">
+                      <div class="key-field">
+                        <label for="payment-pix-key">Chave Pix <span class="required" aria-hidden="true">*</span></label>
+                        <div class="key-control">
+                          <input id="payment-pix-key" name="chavePix" [(ngModel)]="draft.chavePix" maxlength="77" required
+                            [readOnly]="busy()" />
+                          <button type="button" aria-label="Copiar chave Pix" title="Copiar chave Pix"
+                            [disabled]="busy() || !draft.chavePix?.trim()" (click)="copyPixKey(draft.chavePix ?? '')">
+                            <app-icon name="copy" [size]="16" />
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <label for="payment-pix-name">Nome do recebedor <span class="required" aria-hidden="true">*</span></label>
+                        <input id="payment-pix-name" name="nomeRecebedor" [(ngModel)]="draft.nomeRecebedor" maxlength="25"
+                          required [readOnly]="busy()" />
+                      </div>
+                      <div>
+                        <label for="payment-pix-city">Cidade do recebedor <span class="required" aria-hidden="true">*</span></label>
+                        <input id="payment-pix-city" name="cidadeRecebedor" [(ngModel)]="draft.cidadeRecebedor" maxlength="15"
+                          required [readOnly]="busy()" />
+                      </div>
+                    </div>
+                  }
+
+                  <fieldset class="usage">
+                    <legend>Exibição no sistema</legend>
+                    <label class="check">
+                      <input type="checkbox" [ngModel]="draft.ativa" (ngModelChange)="draft.ativa = $event"
+                        [ngModelOptions]="{ standalone: true }" [disabled]="busy()" />
+                      Exibir esta forma de pagamento nas vendas
+                      <app-icon name="info" [size]="13" title="Esta opção acompanha a ativação da forma de pagamento." />
+                    </label>
+                    <label class="check default-rule" title="O sistema sugere a primeira forma ativa na ordem do cadastro.">
+                      <input type="checkbox" [checked]="defaultType() === draft.tipo" disabled />
+                      Forma de pagamento padrão nas vendas
+                      <app-icon name="info" [size]="13" />
+                    </label>
+                  </fieldset>
+
+                  <aside class="notice">
+                    <span class="icon-tile accent"><app-icon name="info" [size]="19" /></span>
+                    <div>
+                      <h3>Como funciona?</h3>
+                      @if (draft.tipo === 'pix') {
+                        <p>O Pix permite recebimento instantâneo. O sistema usa a chave cadastrada para gerar o QR Code na venda e permite registrar a confirmação do pagamento.</p>
+                      } @else {
+                        <p>Ao ativar esta forma de pagamento, ela fica disponível para registrar pagamentos nas vendas.</p>
+                      }
+                    </div>
+                  </aside>
+                </div>
+                <footer class="actions">
+                  <button class="secondary" type="button" [disabled]="busy()" (click)="cancel(draft.tipo)">Cancelar</button>
+                  <button class="primary" type="submit" [disabled]="busy()">
+                    <app-icon name="save" [size]="16" /> {{ busy() ? 'Salvando…' : 'Salvar alterações' }}
+                  </button>
+                </footer>
+              }
+              @case ('integrations') {
+                <div class="editor-content">
+                  <aside class="notice">
+                    <span class="icon-tile accent"><app-icon name="link" [size]="19" /></span>
+                    <div>
+                      @if (draft.tipo === 'pix') {
+                        <h3>Pix estático</h3>
+                        <p>O sistema gera o QR Code com a chave cadastrada no seu banco. A confirmação do recebimento é registrada na venda.</p>
+                      } @else {
+                        <h3>Integração com o C6 pendente</h3>
+                        <p>Você pode ativar esta forma de pagamento para registrar vendas enquanto a integração está pendente.</p>
+                      }
+                    </div>
+                  </aside>
+                </div>
+              }
+              @case ('rules') {
+                <div class="editor-content">
+                  <aside class="notice">
+                    <span class="icon-tile accent"><app-icon name="sliders-horizontal" [size]="19" /></span>
+                    <div>
+                      <h3>Disponibilidade nas vendas</h3>
+                      <p>As formas ativas aparecem nas vendas. O sistema sugere a primeira forma ativa na ordem Pix, débito, crédito e boleto.</p>
+                    </div>
+                  </aside>
+                </div>
+              }
+            }
+          </form>
+        }
       }
-      @if (draft.tipo === 'pix') {
-        <label>Chave Pix <input name="chavePix" [(ngModel)]="draft.chavePix" maxlength="77" required /></label>
-        <label>Nome do recebedor <input name="nomeRecebedor" [(ngModel)]="draft.nomeRecebedor" maxlength="25" required /></label>
-        <label>Cidade do recebedor <input name="cidadeRecebedor" [(ngModel)]="draft.cidadeRecebedor" maxlength="15" required /></label>
-      }
-      <label class="check"><input name="ativa" type="checkbox" [(ngModel)]="draft.ativa" /> Exibir nas vendas</label>
-      <div class="actions">
-        <button type="button" [disabled]="busy()" (click)="editing.set(null)">Cancelar</button>
-        <button class="primary" type="submit" [disabled]="busy()">{{ busy() ? 'Salvando…' : 'Salvar' }}</button>
-      </div>
-    </form>
+    </div>
+
+    <ng-template #methodIcon let-entry>
+      <span class="icon-tile" [class.accent]="entry.tipo === 'pix'">
+        @if (entry.tipo === 'pix') {
+          <span class="pix-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        } @else {
+          <app-icon [name]="entry.icon" [size]="21" />
+        }
+      </span>
+    </ng-template>
+
+    <dialog class="add-dialog" #addDialog aria-labelledby="add-payment-heading">
+      <header>
+        <h2 id="add-payment-heading">Nova forma de pagamento</h2>
+        <button class="icon-button" type="button" aria-label="Fechar" (click)="addDialog.close()">
+          <app-icon name="x" [size]="19" />
+        </button>
+      </header>
+      <ul>
+        @for (entry of groups().pending; track entry.tipo) {
+          <li><button class="secondary" type="button" (click)="add(entry.tipo, addDialog)">{{ entry.label }}</button></li>
+        }
+      </ul>
+    </dialog>
   }
 </section>

@@ -29,4 +29,7 @@ public record CadastroEnderecoResponse(
     string Uf,
     string Pais,
     string? Referencia,
-    bool Ativo);
+    bool Ativo,
+    IReadOnlyList<FornecedorEnderecoResponse>? Fornecedores = null);
+
+public record FornecedorEnderecoResponse(long Id, string Nome, string Documento);

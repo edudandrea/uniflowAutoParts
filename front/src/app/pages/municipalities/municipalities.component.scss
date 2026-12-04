@@ -1,53 +1,393 @@
-:host { display: block; color: var(--ink); }
-
-.municipios-panel, dialog {
-  background: white;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+:host {
+  --municipios-green: #07843b;
+  --municipios-green-ink: #087137;
+  --municipios-tint: #e1f6e9;
+  display: block;
+  container: municipios / inline-size;
+  color: var(--ink);
+  font-size: 0.82rem;
 }
 
-.municipios-filtros, footer, nav {
+h1, h2, p, dl, dd { margin: 0; }
+
+.breadcrumbs,
+.municipios-header,
+.title-row {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
 }
 
-.municipios-filtros, footer, .feedback { padding: 14px 18px; }
-.municipios-filtros label:first-child { flex: 1 1 230px; }
-footer { justify-content: space-between; }
+.breadcrumbs {
+  gap: 8px;
+  margin-bottom: 9px;
+  color: var(--muted-strong);
+  font-size: 0.76rem;
 
-label { display: grid; gap: 6px; font-weight: 600; }
-input, select, button {
-  min-height: 40px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: #fff;
-  color: inherit;
-  font: inherit;
+  strong { color: var(--ink); }
+}
+
+.municipios-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.title-row {
+  gap: 13px;
+
+  h1 {
+    font-size: clamp(1.35rem, 2.6vw, 1.65rem);
+    line-height: 1.15;
+    letter-spacing: -0.035em;
+  }
+
+  p {
+    margin-top: 4px;
+    color: var(--muted-strong);
+    line-height: 1.4;
+  }
+}
+
+.icon-tile {
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--municipios-tint);
+  color: var(--municipios-green-ink);
+}
+
+.title-row .icon-tile {
+  width: 46px;
+  height: 46px;
+  border-radius: 11px;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 35px;
+  padding: 0 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 7px;
+  background: #fafcfd;
+  color: var(--ink);
+  font-size: inherit;
+  line-height: 1.2;
+
+  &:hover:enabled { background: #edf3f6; }
+  &:disabled { color: var(--muted); }
 }
 
 .primary-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: white;
-  background: var(--brand-green-dark);
+  border-color: var(--municipios-green);
+  background: var(--municipios-green);
+  color: #fff;
+
+  &:disabled { color: #fff; }
+  &:hover:enabled { background: var(--municipios-green-ink); }
+}
+
+.resumo {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 11px;
+  margin-bottom: 10px;
+
+  > div {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-height: 66px;
+    padding: 10px 14px;
+    border: 1px solid var(--border-soft);
+    border-radius: 8px;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-sm);
+  }
+
+  dt {
+    margin-bottom: 4px;
+    color: var(--muted-strong);
+    font-size: 0.76rem;
+  }
+
+  dd {
+    font-size: 1.12rem;
+    font-weight: 750;
+    line-height: 1.15;
+  }
+
+  .data { font-size: 0.85rem; }
+}
+
+.municipios-panel,
+dialog {
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+}
+
+.municipios-panel { padding: 10px 12px 15px; }
+
+.municipios-filtros {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(105px, 15%) minmax(115px, 15%) auto;
+  align-items: end;
+  gap: 13px;
+  margin-bottom: 13px;
+
+  label {
+    gap: 3px;
+    font-size: 0.75rem;
+  }
+
+  input, select {
+    min-height: 34px;
+    padding-inline: 12px;
+    background: #fcfdfe;
+  }
+
+  .busca {
+    position: relative;
+
+    app-icon {
+      position: absolute;
+      inset: 0 auto 0 11px;
+      color: var(--municipios-green-ink);
+      pointer-events: none;
+    }
+
+    input { padding-left: 34px; }
+  }
+}
+
+.clear-action {
+  border-color: #d5ebe0;
+  background: #f2faf5;
+  color: var(--municipios-green-ink);
+  white-space: nowrap;
+
+  &:disabled { color: var(--municipios-green-ink); }
+  &:hover:enabled { background: var(--municipios-tint); }
+}
+
+.feedback {
+  margin: 8px 0 13px;
+  font-weight: 600;
+
+  button { margin-left: 6px; }
+}
+
+.success { color: var(--municipios-green-ink); }
+.erro { color: var(--danger); }
+
+.table-scroll {
+  overflow-x: auto;
+  border-radius: 7px 7px 0 0;
+}
+
+table {
+  width: 100%;
+  min-width: 535px;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 2px 9px;
+  border-bottom: 1px solid #e7eef3;
+  line-height: 1.25;
+}
+
+th {
+  height: 33px;
+  background: #eaf1f6;
+  color: var(--ink);
+  font-size: 0.76rem;
+  font-weight: 700;
   white-space: nowrap;
 }
 
-button:disabled { cursor: default; opacity: .6; }
-table { width: 100%; border-collapse: collapse; text-align: left; }
-th, td { padding: 10px 18px; border-bottom: 1px solid #e6edf3; }
-th { background: #f5f8fb; }
-dialog { width: min(440px, calc(100% - 28px)); padding: 22px; color: inherit; }
-dialog::backdrop { background: #12314e80; }
-dialog form { display: grid; gap: 14px; }
-dialog h2, .erro { margin: 0; }
-dialog footer { justify-content: flex-end; padding: 0; }
-.erro { color: #a9434b; }
+td {
+  height: 27px;
+  background: #fbfcfd;
+  font-size: 0.77rem;
+}
 
-@media (max-width: 480px) {
-  th, td { padding-inline: 10px; }
+th:first-child { width: 34%; }
+th:nth-child(2) { width: 9%; }
+th:nth-child(3) { width: 21%; }
+th:nth-child(4) { width: 18%; }
+th:nth-child(2), th:nth-child(4), th:last-child,
+td:nth-child(2), td:nth-child(4), td:last-child { text-align: center; }
+
+.sort {
+  min-height: 27px;
+  padding: 0 5px;
+  margin-left: -5px;
+  border: 0;
+  background: transparent;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 33px;
+  padding: 2px 8px;
+  border-radius: 100px;
+  color: var(--municipios-green-ink);
+  background: #d6f5e3;
+  font-size: 0.69rem;
+  font-weight: 650;
+  white-space: nowrap;
+
+  &.status::before {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--municipios-green);
+    content: '';
+  }
+}
+
+.acoes {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+
+  button {
+    width: 26px;
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+}
+
+td.vazio {
+  padding: 22px 9px;
+  color: var(--muted);
+}
+
+.list-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 17px;
+  color: var(--muted-strong);
+  font-size: 0.77rem;
+
+  strong { color: var(--ink); }
+}
+
+.pagination,
+.page-numbers {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pagination {
+  flex-wrap: wrap;
+
+  button {
+    min-width: 29px;
+    min-height: 31px;
+    padding: 0 7px;
+  }
+
+  .page-step { margin-inline: 2px; }
+
+  [aria-current='page'] {
+    border-color: var(--municipios-green);
+    background: var(--municipios-green);
+    color: #fff;
+
+    &:hover:enabled { background: var(--municipios-green-ink); }
+  }
+}
+
+.page-gap {
+  display: inline-grid;
+  min-width: 29px;
+  min-height: 31px;
+  place-items: center;
+  border: 1px solid var(--border-soft);
+  border-radius: 7px;
+  background: #fafcfd;
+}
+
+.page-compact { display: none; }
+
+dialog {
+  width: min(440px, calc(100% - 28px));
+  padding: 20px;
+  color: inherit;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+
+  &::backdrop { background: #10223a66; }
+
+  form { display: grid; gap: 13px; }
+  h2 { font-size: 1.16rem; }
+
+  footer {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+}
+
+.detalhes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 12px;
+
+  dt { color: var(--muted); }
+  dd { margin-top: 3px; font-weight: 650; }
+}
+
+@container municipios (max-width: 740px) {
+  .resumo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .municipios-filtros {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    gap: 8px;
+
+    .busca { grid-column: 1 / -1; }
+  }
+}
+
+@container municipios (max-width: 455px) {
+  .resumo {
+    gap: 7px;
+
+    > div { gap: 7px; padding: 8px; }
+    .icon-tile { width: 33px; height: 33px; }
+  }
+
+  .municipios-filtros {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    .clear-action { grid-column: 1 / -1; justify-self: start; }
+  }
+
+  .page-numbers { display: none; }
+  .page-compact { display: inline; }
+  .pagination { gap: 6px; }
 }

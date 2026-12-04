@@ -24,6 +24,7 @@ import { LucideDynamicIcon } from '@lucide/angular';
 
       svg {
         display: block;
+        fill: var(--app-icon-fill, none);
       }
     `,
   ],

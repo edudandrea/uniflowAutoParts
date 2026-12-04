@@ -14,12 +14,12 @@ public sealed class MunicipiosController(AppDbContext db, TenantContext tenant) 
 {
     [HttpGet]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public async Task<ActionResult<IReadOnlyList<MunicipioResponse>>> Listar(CancellationToken cancellationToken)
+    public async Task<ActionResult<IReadOnlyList<MunicipioCadastroResponse>>> Listar(CancellationToken cancellationToken)
     {
         var manuais = await db.MunicipiosManuais.AsNoTracking()
-            .Select(m => new MunicipioResponse(m.CodigoIbge, m.Nome, m.Uf))
+            .Select(m => new MunicipioCadastroResponse(m.CodigoIbge, m.Nome, m.Uf, "manual"))
             .ToListAsync(cancellationToken);
-        return Ok(MunicipiosIbge.PorCodigo.Values.Select(m => new MunicipioResponse(m.CodigoIbge, m.Nome, m.Uf)).Concat(manuais)
+        return Ok(MunicipiosIbge.PorCodigo.Values.Select(m => new MunicipioCadastroResponse(m.CodigoIbge, m.Nome, m.Uf, "ibge")).Concat(manuais)
             .OrderBy(m => m.Nome, StringComparer.Create(CultureInfo.GetCultureInfo("pt-BR"), true))
             .ThenBy(m => m.Uf, StringComparer.Ordinal)
             .ThenBy(m => m.CodigoIbge, StringComparer.Ordinal)
@@ -27,7 +27,7 @@ public sealed class MunicipiosController(AppDbContext db, TenantContext tenant) 
     }
 
     [HttpPost]
-    public async Task<ActionResult<MunicipioResponse>> Criar(MunicipioResponse request, CancellationToken cancellationToken)
+    public async Task<ActionResult<MunicipioCadastroResponse>> Criar(MunicipioResponse request, CancellationToken cancellationToken)
     {
         var nome = request.Nome?.Trim();
         var uf = request.Uf?.Trim().ToUpperInvariant();
@@ -53,9 +53,10 @@ public sealed class MunicipiosController(AppDbContext db, TenantContext tenant) 
             return Conflict("Já existe um município com esse código IBGE.");
         }
 
-        return Created("/api/municipios", new MunicipioResponse(codigo, nome, uf));
+        return Created("/api/municipios", new MunicipioCadastroResponse(codigo, nome, uf, "manual"));
     }
 
 }
 
 public sealed record MunicipioResponse(string CodigoIbge, string Nome, string Uf);
+public sealed record MunicipioCadastroResponse(string CodigoIbge, string Nome, string Uf, string Origem);

@@ -136,6 +136,7 @@ export interface Municipio {
   codigoIbge: string;
   nome: string;
   uf: string;
+  origem?: 'ibge' | 'manual';
 }
 
 export interface CriarClientePayload {
@@ -214,6 +215,12 @@ export interface ClienteResumoResponse {
   criadoEm: string;
 }
 
+export interface FornecedorEndereco {
+  id: number;
+  nome: string;
+  documento: string;
+}
+
 export interface CadastroEndereco {
   id: number;
   empresaId: number;
@@ -229,6 +236,7 @@ export interface CadastroEndereco {
   pais: string;
   referencia: string | null;
   ativo: boolean;
+  fornecedores?: FornecedorEndereco[];
 }
 
 export interface CriarCadastroEnderecoPayload {

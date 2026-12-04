@@ -13,89 +13,110 @@ public class EnderecosController(AppDbContext db) : ControllerBase
     [HttpGet]
     public async Task<ActionResult<IReadOnlyCollection<CadastroEnderecoResponse>>> Listar(
         [FromQuery] int empresaId,
-        [FromQuery] string? busca)
+        [FromQuery] string? busca,
+        CancellationToken cancellationToken)
     {
         if (empresaId <= 0)
-        {
             return BadRequest("EmpresaId e obrigatorio.");
-        }
 
-        var query = db.CadastroEnderecos
-            .Where(endereco => endereco.EmpresaId == empresaId);
-
-        var termo = TextoOuNull(busca);
+        var query = EnderecosComFornecedores(empresaId).AsNoTracking();
+        var termo = TextoOuNull(busca)?.ToLowerInvariant();
         if (termo is not null)
         {
             var cep = ApenasDigitos(termo);
             query = query.Where(endereco =>
-                endereco.Nome.ToLower().Contains(termo.ToLower()) ||
-                endereco.Logradouro.ToLower().Contains(termo.ToLower()) ||
-                endereco.Bairro.ToLower().Contains(termo.ToLower()) ||
-                endereco.Municipio.ToLower().Contains(termo.ToLower()) ||
+                endereco.Nome.ToLower().Contains(termo) ||
+                endereco.Logradouro.ToLower().Contains(termo) ||
+                endereco.Bairro.ToLower().Contains(termo) ||
+                endereco.Municipio.ToLower().Contains(termo) ||
                 (cep != "" && endereco.Cep.Contains(cep)));
         }
 
         var enderecos = await query
             .OrderByDescending(endereco => endereco.Ativo)
             .ThenBy(endereco => endereco.Logradouro)
-            .Select(endereco => ToResponse(endereco))
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
-        return Ok(enderecos);
+        return Ok(enderecos.Select(ToResponse).ToArray());
     }
 
     [HttpPost]
-    public async Task<ActionResult<CadastroEnderecoResponse>> Criar(CriarCadastroEnderecoRequest request)
+    public async Task<ActionResult<CadastroEnderecoResponse>> Criar(
+        CriarCadastroEnderecoRequest request, CancellationToken cancellationToken)
     {
         if (request.EmpresaId <= 0)
-        {
             return BadRequest("EmpresaId e obrigatorio.");
-        }
 
-        var empresaExiste = await db.Empresas.AnyAsync(empresa => empresa.Id == request.EmpresaId);
-        if (!empresaExiste)
-        {
+        if (!await db.Empresas.AnyAsync(empresa => empresa.Id == request.EmpresaId, cancellationToken))
             return NotFound("Empresa nao encontrada.");
-        }
-
-        if (string.IsNullOrWhiteSpace(request.Nome) || string.IsNullOrWhiteSpace(request.Logradouro))
-        {
-            return BadRequest("Nome e logradouro sao obrigatorios.");
-        }
 
         var cep = ApenasDigitos(request.Cep);
-        if (cep.Length != 8)
-        {
-            return BadRequest("CEP deve conter 8 digitos.");
-        }
+        if (Validar(request, cep) is { } erro)
+            return BadRequest(erro);
 
-        var endereco = new CadastroEndereco
-        {
-            EmpresaId = request.EmpresaId,
-            Nome = request.Nome.Trim(),
-            Cep = cep,
-            Logradouro = request.Logradouro.Trim(),
-            Numero = TextoOuNull(request.Numero) ?? "S/N",
-            Complemento = TextoOuNull(request.Complemento),
-            Bairro = TextoOuNull(request.Bairro) ?? "",
-            CodigoIbgeMunicipio = TextoOuNull(request.CodigoIbgeMunicipio) ?? "0000000",
-            Municipio = TextoOuNull(request.Municipio) ?? "",
-            Uf = request.Uf.Trim().ToUpperInvariant(),
-            Pais = TextoOuNull(request.Pais) ?? "Brasil",
-            Referencia = TextoOuNull(request.Referencia),
-            Ativo = request.Ativo,
-            CriadoEm = DateTime.UtcNow
-        };
-
+        var endereco = new CadastroEndereco { EmpresaId = request.EmpresaId, CriadoEm = DateTime.UtcNow };
+        Aplicar(endereco, request, cep);
         db.CadastroEnderecos.Add(endereco);
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(cancellationToken);
 
         return Created($"/api/enderecos/{endereco.Id}", ToResponse(endereco));
     }
 
-    private static CadastroEnderecoResponse ToResponse(CadastroEndereco endereco)
+    [HttpPut("{id:long}")]
+    public async Task<ActionResult<CadastroEnderecoResponse>> Atualizar(
+        long id, CriarCadastroEnderecoRequest request, CancellationToken cancellationToken)
     {
-        return new CadastroEnderecoResponse(
+        if (request.EmpresaId <= 0)
+            return BadRequest("EmpresaId e obrigatorio.");
+
+        var endereco = await EnderecosComFornecedores(request.EmpresaId)
+            .SingleOrDefaultAsync(endereco => endereco.Id == id, cancellationToken);
+        if (endereco is null)
+            return NotFound("Endereço não encontrado.");
+
+        var cep = ApenasDigitos(request.Cep);
+        if (Validar(request, cep) is { } erro)
+            return BadRequest(erro);
+
+        Aplicar(endereco, request, cep);
+        endereco.AtualizadoEm = DateTime.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+
+        return Ok(ToResponse(endereco));
+    }
+
+    private IQueryable<CadastroEndereco> EnderecosComFornecedores(int empresaId) =>
+        db.CadastroEnderecos.Where(endereco => endereco.EmpresaId == empresaId)
+            .Include(endereco => endereco.Clientes.Where(cliente => cliente.TenantId == empresaId &&
+                (cliente.Relacionamento == RelacionamentoCadastro.Fornecedor ||
+                 cliente.Relacionamento == RelacionamentoCadastro.Ambos)));
+
+    private static string? Validar(CriarCadastroEnderecoRequest request, string cep)
+    {
+        if (string.IsNullOrWhiteSpace(request.Nome) || string.IsNullOrWhiteSpace(request.Logradouro))
+            return "Nome e logradouro sao obrigatorios.";
+
+        return cep.Length == 8 ? null : "CEP deve conter 8 digitos.";
+    }
+
+    private static void Aplicar(CadastroEndereco endereco, CriarCadastroEnderecoRequest request, string cep)
+    {
+        endereco.Nome = request.Nome.Trim();
+        endereco.Cep = cep;
+        endereco.Logradouro = request.Logradouro.Trim();
+        endereco.Numero = TextoOuNull(request.Numero) ?? "S/N";
+        endereco.Complemento = TextoOuNull(request.Complemento);
+        endereco.Bairro = TextoOuNull(request.Bairro) ?? "";
+        endereco.CodigoIbgeMunicipio = TextoOuNull(request.CodigoIbgeMunicipio) ?? "0000000";
+        endereco.Municipio = TextoOuNull(request.Municipio) ?? "";
+        endereco.Uf = request.Uf.Trim().ToUpperInvariant();
+        endereco.Pais = TextoOuNull(request.Pais) ?? "Brasil";
+        endereco.Referencia = TextoOuNull(request.Referencia);
+        endereco.Ativo = request.Ativo;
+    }
+
+    private static CadastroEnderecoResponse ToResponse(CadastroEndereco endereco) =>
+        new(
             endereco.Id,
             endereco.EmpresaId,
             endereco.Nome,
@@ -109,16 +130,13 @@ public class EnderecosController(AppDbContext db) : ControllerBase
             endereco.Uf,
             endereco.Pais,
             endereco.Referencia,
-            endereco.Ativo);
-    }
+            endereco.Ativo,
+            endereco.Clientes.OrderBy(cliente => cliente.NomeRazaoSocial)
+                .Select(cliente => new FornecedorEnderecoResponse(cliente.Id, cliente.NomeRazaoSocial, cliente.CpfCnpj))
+                .ToArray());
 
-    private static string ApenasDigitos(string value)
-    {
-        return new string(value.Where(char.IsDigit).ToArray());
-    }
+    private static string ApenasDigitos(string value) => new(value.Where(char.IsDigit).ToArray());
 
-    private static string? TextoOuNull(string? value)
-    {
-        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-    }
+    private static string? TextoOuNull(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

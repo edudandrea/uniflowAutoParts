@@ -84,6 +84,11 @@ for (var tenantId = 1; tenantId <= 2; tenantId++)
     db.Categorias.Add(new Categoria { Id = tenantId, TenantId = tenantId, Nome = $"Categoria {tenantId}" });
     db.Marcas.Add(new Marca { Id = tenantId, TenantId = tenantId, Nome = $"Marca {tenantId}" });
     db.CadastroItens.Add(new CadastroItens { Id = tenantId, EmpresaId = tenantId, SKU = tenantId, Descricao = $"Produto {tenantId}", Custo = 100, MarcaId = tenantId, CategoriaId = tenantId, Ativo = true });
+    db.CadastroEnderecos.Add(new CadastroEndereco
+    {
+        Id = tenantId, EmpresaId = tenantId, Nome = "Endereço inicial", Cep = "95076000",
+        Logradouro = "Rua Inicial", Numero = "10", Bairro = "Centro", Municipio = "Caxias do Sul", Uf = "RS"
+    });
     db.Clientes.Add(new Cliente { Id = tenantId, TenantId = tenantId, NomeRazaoSocial = $"Cliente {tenantId}", CpfCnpj = $"0000000000{tenantId}" });
     db.ClienteContatos.Add(new ClienteContato { Id = tenantId, ClienteId = tenantId, Nome = $"Contato {tenantId}" });
     db.Estoques.Add(new Estoque { Id = tenantId, EmpresaId = tenantId, ItemId = tenantId, UsuarioId = tenantId, Quantidade = tenantId * 5, Tipo = "Entrada" });
@@ -272,6 +277,28 @@ for (var tenantId = 1; tenantId <= 2; tenantId++)
     await using var db = new AppDbContext(options, Tenant(tenantId));
     Check(await db.ClienteContatos.CountAsync() == 1, "Filtro de tabela filha vazou contatos de outra empresa.");
     Check((await db.Marcas.ToListAsync()).All(m => m.TenantId == tenantId), "Consulta sem Where vazou marcas.");
+    const string enderecosUrl = "/api/enderecos";
+    db.Clientes.Add(new Cliente
+    {
+        TenantId = tenantId, NomeRazaoSocial = $"Fornecedor {tenantId}", CpfCnpj = $"00000000100{tenantId}",
+        Relacionamento = RelacionamentoCadastro.Fornecedor, CadastroEnderecoId = tenantId
+    });
+    await db.SaveChangesAsync();
+    var enderecos = await client.GetFromJsonAsync<back.Contracts.CadastroEnderecoResponse[]>(enderecosUrl) ?? [];
+    Check(enderecos.Length == 1 && enderecos[0].Id == tenantId &&
+        enderecos[0].Fornecedores is [{ Nome: var fornecedor }] && fornecedor == $"Fornecedor {tenantId}",
+        "A consulta de endereços perdeu o fornecedor vinculado ou retornou dados de outra empresa.");
+    var alteracaoEndereco = new back.Contracts.CriarCadastroEnderecoRequest(tenantId, "Depósito", "95076-000",
+        "Rua Atualizada", "55", null, "Centro", "4305108", "Caxias do Sul", "RS", "Brasil", "Entrega", true);
+    Check((await client.PutAsJsonAsync($"{enderecosUrl}/{3 - tenantId}", alteracaoEndereco)).StatusCode == HttpStatusCode.NotFound,
+        "A edição alterou um endereço de outra empresa.");
+    Check((await client.PutAsJsonAsync($"{enderecosUrl}/{tenantId}", alteracaoEndereco with { EmpresaId = 3 - tenantId }))
+        .StatusCode == HttpStatusCode.Forbidden, "A edição aceitou uma empresa adulterada.");
+    using var enderecoAtualizado = await client.PutAsJsonAsync($"{enderecosUrl}/{tenantId}", alteracaoEndereco);
+    Check(enderecoAtualizado.StatusCode == HttpStatusCode.OK &&
+        await enderecoAtualizado.Content.ReadFromJsonAsync<back.Contracts.CadastroEnderecoResponse>() is
+            { Logradouro: "Rua Atualizada", Cep: "95076000", Fornecedores.Count: 1 },
+        "A edição não salvou o endereço com o vínculo preservado.");
     db.ClienteContatos.Add(new ClienteContato { Nome = "Contato alheio", ClienteId = 3 - tenantId });
     try { await db.SaveChangesAsync(); throw new Exception("Gravou FK apontando para outro cliente/empresa."); }
     catch (TenantAccessException) { checks++; }

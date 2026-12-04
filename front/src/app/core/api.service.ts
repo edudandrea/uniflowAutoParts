@@ -205,6 +205,10 @@ export class ApiService {
     return this.http.post<CadastroEndereco>(`${this.apiUrl}/enderecos`, payload);
   }
 
+  atualizarEndereco(id: number, payload: CriarCadastroEnderecoPayload) {
+    return this.http.put<CadastroEndereco>(`${this.apiUrl}/enderecos/${id}`, payload);
+  }
+
   listarCategorias(tenantId: number, incluirInativas = false) {
     return this.http.get<Categoria[]>(`${this.apiUrl}/categorias`, {
       params: { tenantId, incluirInativas },
