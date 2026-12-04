@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
-import { PaymentMethod, PaymentType, paymentTypes } from '../../core/payment.models';
+import { C6Configuration, C6Product, PaymentMethod, PaymentType, paymentTypes } from '../../core/payment.models';
 import { AppIconComponent } from '../../shared/app-icon/app-icon.component';
 
 const filters = [
@@ -34,6 +34,17 @@ export class PaymentSettingsComponent {
   protected readonly filter = signal<Filter>('all');
   protected readonly section = signal<Section>('settings');
   protected readonly editing = signal<PaymentMethod | null>(null);
+  private readonly savedC6 = signal<C6Configuration | null>(null);
+  protected readonly c6Draft = signal<C6Configuration | null>(null);
+  protected readonly c6Product = computed<C6Product | null>(() => {
+    const type = this.editing()?.tipo;
+    if (!type || type === 'pix') return null;
+    return type === 'boleto' ? 'boleto' : 'cartoes';
+  });
+  protected c6CredentialsRequired(config: C6Configuration): boolean {
+    const saved = this.savedC6();
+    return !saved?.configurada || config.ambiente !== saved.ambiente || config.clientId.trim() !== saved.clientId;
+  }
   protected readonly editingType = computed(() => this.entries().find(entry => entry.tipo === this.editing()?.tipo));
   protected readonly busy = signal(false);
   protected readonly message = signal('');
@@ -73,10 +84,76 @@ export class PaymentSettingsComponent {
   }
 
   protected edit(type: PaymentType, section: Section = 'settings'): void {
+    if (this.editing()?.tipo !== type) this.resetDraft(type);
+    this.selectSection(section);
+  }
+
+  protected selectSection(section: Section): void {
     this.message.set('');
     this.error.set('');
-    if (this.editing()?.tipo !== type) this.resetDraft(type);
     this.section.set(section);
+    this.setC6Configuration(null);
+    if (section === 'integrations') this.loadC6();
+  }
+
+  protected loadC6(): void {
+    const product = this.c6Product();
+    if (!product || this.busy()) return;
+    this.error.set('');
+    this.busy.set(true);
+    this.api.consultarIntegracaoC6(product).subscribe({
+      next: config => {
+        this.setC6Configuration(config);
+        this.busy.set(false);
+      },
+      error: () => {
+        this.error.set('Não foi possível carregar a configuração do C6.');
+        this.busy.set(false);
+      },
+    });
+  }
+
+  protected cancelC6(form: HTMLFormElement): void {
+    this.message.set('');
+    this.error.set('');
+    this.setC6Configuration(this.savedC6());
+    this.clearC6Files(form);
+  }
+
+  private setC6Configuration(config: C6Configuration | null): void {
+    this.savedC6.set(config);
+    this.c6Draft.set(config && { ...config });
+  }
+
+  private clearC6Files(form: HTMLFormElement): void {
+    for (const input of form.querySelectorAll<HTMLInputElement>('input[type="file"], input[type="password"]')) {
+      input.value = '';
+    }
+  }
+
+  private saveC6(form: HTMLFormElement): void {
+    const product = this.c6Product();
+    if (!product || !this.c6Draft() || this.busy()) return;
+    this.busy.set(true);
+    this.message.set('');
+    this.error.set('');
+    const data = new FormData(form);
+    for (const field of ['certificado', 'chavePrivada']) {
+      const file = data.get(field);
+      if (file instanceof File && !file.name) data.delete(field);
+    }
+    this.api.salvarIntegracaoC6(product, data).subscribe({
+      next: config => {
+        this.setC6Configuration(config);
+        this.clearC6Files(form);
+        this.message.set('Configuração do C6 salva.');
+        this.busy.set(false);
+      },
+      error: error => {
+        this.error.set(typeof error.error === 'string' ? error.error : 'Não foi possível salvar a configuração do C6.');
+        this.busy.set(false);
+      },
+    });
   }
 
   protected add(type: PaymentType, dialog: HTMLDialogElement): void {
@@ -122,7 +199,11 @@ export class PaymentSettingsComponent {
     });
   }
 
-  protected save(method: PaymentMethod): void {
+  protected save(method: PaymentMethod, form: HTMLFormElement): void {
+    if (this.section() === 'integrations') {
+      this.saveC6(form);
+      return;
+    }
     if (this.busy()) return;
     this.busy.set(true);
     this.message.set('');

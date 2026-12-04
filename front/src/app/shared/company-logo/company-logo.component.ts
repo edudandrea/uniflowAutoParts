@@ -8,9 +8,11 @@ import { SessionService } from '../../core/session.service';
     @let url = logoUrl();
     @let hasLogo = url !== null && failedUrl() !== url;
     @if (url && hasLogo) {
-      <img [src]="url" [alt]="showName() ? '' : companyName()" (error)="failedUrl.set(url)" />
+      <img [src]="url" [alt]="showName() || decorative() ? '' : companyName()" (error)="failedUrl.set(url)" />
+    } @else if (decorative()) {
+      <ng-content />
     }
-    @if (showName() || !hasLogo) {
+    @if (showName() || (!hasLogo && !decorative())) {
       <span class="company-name">{{ companyName() }}</span>
     }
   `,
@@ -25,6 +27,7 @@ import { SessionService } from '../../core/session.service';
 })
 export class CompanyLogoComponent {
   readonly showName = input(false);
+  readonly decorative = input(false);
   private readonly session = inject(SessionService);
   protected readonly logoUrl = computed(() => this.session.session()?.empresa?.logoUrl?.trim() || null);
   protected readonly companyName = computed(() => this.session.session()?.empresa?.nome || 'Empresa');

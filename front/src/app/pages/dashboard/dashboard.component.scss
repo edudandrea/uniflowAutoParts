@@ -1,6 +1,6 @@
 .dashboard-page, .dashboard-panels {
   display: grid;
-  gap: 14px;
+  gap: var(--page-gap);
 }
 
 .dashboard-heading {
@@ -21,7 +21,6 @@
 }
 
 .dashboard-heading p { margin: 0; color: var(--muted-strong); font-size: .87rem; }
-.dashboard-heading h1 span { font-size: .82em; }
 
 .period-control {
   position: relative;
@@ -52,7 +51,7 @@
 .period-control select:focus { box-shadow: none; }
 .period-chevron { position: absolute; right: 9px; pointer-events: none; }
 
-.metrics-grid, .analytics-grid, .details-grid { display: grid; gap: 13px; }
+.metrics-grid, .analytics-grid, .details-grid { display: grid; gap: var(--page-gap); }
 .metrics-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .analytics-grid { grid-template-columns: minmax(0, 1.73fr) minmax(0, 1fr); }
 .details-grid { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1.42fr) minmax(0, 1fr); }
@@ -68,8 +67,8 @@
   display: flex;
   align-items: flex-start;
   gap: 11px;
-  min-height: 96px;
-  padding: 12px;
+  min-height: 80px;
+  padding: 10px;
 }
 .metric-card.rose { background: linear-gradient(145deg, #fff 40%, #f9f3f8); }
 .metric-icon, .row-icon, .rank {
@@ -79,18 +78,18 @@
   color: var(--brand-green-dark);
   background: var(--surface-green);
 }
-.metric-icon { width: 46px; height: 46px; border-radius: 10px; }
+.metric-icon { width: 39px; height: 39px; border-radius: 7px 12px 7px 12px; }
 .metric-card.mint .metric-icon { background: #eaf9f2; }
 .metric-card.rose .metric-icon { color: #c21f3a; background: #fce8ed; }
-.metric-copy { display: grid; align-content: center; gap: 4px; min-height: 62px; }
+.metric-copy { display: grid; align-content: center; gap: 4px; min-height: 54px; }
 .metric-copy h2 { margin: 0; font-size: .79rem; }
 .metric-copy > strong { color: var(--ink); font-size: clamp(1.04rem, 1.7vw, 1.55rem); line-height: 1.13; letter-spacing: -.045em; }
 .metric-copy small { color: var(--muted-strong); font-size: .7rem; }
 .metric-copy b { display: inline-flex; align-items: center; color: var(--brand-green-dark); white-space: nowrap; vertical-align: middle; }
 .metric-copy b.negative { color: var(--danger); }
 
-.panel { min-width: 0; padding: 13px; }
-.panel-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; min-height: 29px; margin-bottom: 11px; }
+.panel { min-width: 0; padding: var(--panel-inset); }
+.panel-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 27px; margin-bottom: 9px; }
 .heading-copy { flex: 1 1 auto; }
 .heading-icon { color: var(--brand-green-dark); }
 .heading-icon.alert-icon { color: #d92b38; }

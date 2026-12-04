@@ -6,6 +6,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Router, provideRouter } from '@angular/router';
 import { routes } from './app.routes';
 import { AppIconComponent } from './shared/app-icon/app-icon.component';
+import { CompanyShellComponent } from './layouts/company-shell/company-shell.component';
 import { App } from './app';
 
 describe('App', () => {
@@ -21,6 +22,28 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
     expect(app).toBeTruthy();
+  });
+
+  it('shows the Hub logo beside the company name in the header and falls back to the store icon', () => {
+    const session = TestBed.inject(SessionService).session;
+    const identity = session()!;
+    const fixture = TestBed.createComponent(CompanyShellComponent);
+    fixture.detectChanges();
+    const header = (fixture.nativeElement as HTMLElement).querySelector('.workspace-company')!;
+    expect(header.querySelector('app-icon')).not.toBeNull();
+
+    session.set({ ...identity, empresa: { ...identity.empresa!, logoUrl: '/hub-logo.png' } });
+    fixture.detectChanges();
+    const image = header.querySelector('img')!;
+    expect(image.getAttribute('src')).toBe('/hub-logo.png');
+    expect(image.alt).toBe('');
+    expect(header.querySelector('strong')?.textContent).toBe(identity.empresa!.nome);
+    expect(header.querySelector('small')?.textContent).toContain(identity.empresa!.cnpj);
+
+    image.dispatchEvent(new Event('error'));
+    fixture.detectChanges();
+    expect(header.querySelector('img')).toBeNull();
+    expect(header.querySelector('app-icon')).not.toBeNull();
   });
 
   it('opens the fiscal menu at its own page instead of redirecting to the dashboard', async () => {

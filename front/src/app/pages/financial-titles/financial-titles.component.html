@@ -100,7 +100,7 @@
         </thead>
         <tbody>
           @if (state().status === 'loading') {
-            <tr><td colspan="7" class="table-message"><p role="status">Carregando títulos…</p></td></tr>
+            <tr><td colspan="7" class="table-message"><p class="loading-state" role="status">Carregando títulos…</p></td></tr>
           } @else if (state().status === 'error') {
             <tr><td colspan="7" class="table-message"><p role="alert">Não foi possível carregar os títulos.</p><button class="clear" type="button" (click)="retry()">Tentar novamente</button></td></tr>
           } @else {

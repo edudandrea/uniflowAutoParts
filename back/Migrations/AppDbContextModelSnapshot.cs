@@ -1100,6 +1100,38 @@ namespace UniflowAutoParts.Api.Migrations
                     b.ToTable("FormasPagamento");
                 });
 
+            modelBuilder.Entity("back.Models.IntegracaoC6", b =>
+                {
+                    b.Property<int>("EmpresaId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Produto")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("Ambiente")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("CertificadoProtegido")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("SegredoProtegido")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("EmpresaId", "Produto");
+
+                    b.ToTable("IntegracoesC6");
+                });
+
             modelBuilder.Entity("back.Models.Marca", b =>
                 {
                     b.Property<long>("Id")
@@ -1672,6 +1704,15 @@ namespace UniflowAutoParts.Api.Migrations
                 });
 
             modelBuilder.Entity("back.Models.FormaPagamento", b =>
+                {
+                    b.HasOne("back.Models.Empresas", null)
+                        .WithMany()
+                        .HasForeignKey("EmpresaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("back.Models.IntegracaoC6", b =>
                 {
                     b.HasOne("back.Models.Empresas", null)
                         .WithMany()

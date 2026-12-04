@@ -7,7 +7,7 @@ h1, h2, p { margin: 0; }
   justify-content: space-between;
   align-items: center;
   gap: 10px 14px;
-  margin-bottom: 12px;
+  margin-bottom: var(--page-gap);
 }
 
 .title-row { display: flex; align-items: center; flex: 1 1 260px; gap: 11px; }
@@ -17,9 +17,9 @@ h1, h2, p { margin: 0; }
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  width: 45px;
-  height: 45px;
-  border-radius: 10px;
+  width: 39px;
+  height: 39px;
+  border-radius: 7px 12px 7px 12px;
   color: var(--brand-green-dark);
   background: var(--surface-green);
 }
@@ -64,7 +64,7 @@ h1, h2, p { margin: 0; }
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  min-height: 78px;
+  min-height: 64px;
   padding: 10px;
   background: radial-gradient(ellipse at 100% 110%, var(--metric-accent), transparent 38%), var(--surface-raised);
 }

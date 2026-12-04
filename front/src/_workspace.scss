@@ -1,21 +1,73 @@
-// Shared appearance for the authenticated workspace and the existing page layouts.
+// Shared components for the authenticated workspace.
+.company-shell {
+  :is(button, a, summary) {
+    transition: background-color var(--motion-fast), border-color var(--motion-fast),
+      color var(--motion-fast), box-shadow var(--motion-fast);
+  }
+
+  :is(input, select, textarea) {
+    transition: border-color var(--motion-fast), box-shadow var(--motion-fast);
+  }
+
+  :is(dialog[open], .modal-backdrop > [role='dialog']) {
+    animation: workspace-dialog-in var(--motion-enter) var(--motion-ease) both;
+  }
+
+  dialog::backdrop {
+    background: var(--modal-scrim);
+    backdrop-filter: blur(2px);
+  }
+
+  dialog[open]::backdrop,
+  .modal-backdrop {
+    animation: workspace-fade-in var(--motion-enter) ease-out both;
+  }
+}
+
+.company-shell .sidebar-heading,
+#conteudo :is(.dashboard-heading, .payment-settings > .page-heading, .page-hero, .invoice-hero,
+    .fiscal-page > .page-heading, .sales-page > .hero, .financial-titles > .page-heading, .movements > .heading,
+    .inventory-hero, .addresses-heading, .financial-header, .municipios-header, .cash-page > .page-heading) {
+  --ribbon-ink: #08755426;
+  --ribbon-secondary: #03799d24;
+  position: relative;
+  isolation: isolate;
+
+  // The paired curves and terminal dots echo the UniFlow symbol.
+  &::after {
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 0 auto;
+    display: block;
+    width: min(38%, 240px);
+    background:
+      radial-gradient(circle at 79% 24%, var(--ribbon-secondary) 0 3px, transparent 4px),
+      radial-gradient(circle at 28% 67%, var(--ribbon-ink) 0 3px, transparent 4px),
+      radial-gradient(ellipse at 80% 0, transparent 0 62%, var(--ribbon-secondary) 63% 64%, transparent 65%),
+      radial-gradient(ellipse at 70% 5%, transparent 0 65%, var(--ribbon-ink) 66% 67%, transparent 68%);
+    mask-image: linear-gradient(90deg, transparent, #000 18%, #000 94%, transparent);
+    pointer-events: none;
+    content: '';
+  }
+}
+
 #conteudo {
-  :is(.page-hero, .invoice-hero, .fiscal-page > .page-heading, .sales-page > .hero) {
+  :is(.page-hero, .invoice-hero, .fiscal-page > .page-heading, .sales-page > .hero, .payment-settings > .page-heading) {
     min-height: 0;
     padding: 2px 0;
     border: 0;
-    margin-bottom: 12px;
+    margin-bottom: var(--page-gap);
     background: transparent;
     box-shadow: none;
 
-    &::before, &::after { content: none; }
+    &::before { content: none; }
     h1 { color: var(--ink); font-size: clamp(1.38rem, 2.15vw, 1.84rem); line-height: 1.15; letter-spacing: -.04em; }
     p { margin-top: 3px; color: var(--muted); font-size: .82rem; font-weight: 500; }
 
-    :is(.title-icon, .hero-icon, .heading-icon) {
-      width: 45px;
-      height: 45px;
-      border-radius: var(--radius-panel);
+    :is(.title-icon, .hero-icon, .heading-icon, .icon-tile) {
+      width: 39px;
+      height: 39px;
+      border-radius: 7px 12px 7px 12px;
       color: var(--brand-green-dark);
       background: var(--surface-green);
       box-shadow: none;
@@ -25,20 +77,25 @@
   :is(.customers-panel, .catalog-panel, .orders-panel, .suppliers-panel, .invoices-panel,
       .addresses-panel, .municipios-panel, .brands-panel, .categories-panel,
       .applications-panel, .filters-panel, .financial-page .panel, .sales-page .panel,
-      .fiscal-page .card, .addresses-topbar) {
+      .fiscal-page .card, .addresses-topbar, .payment-settings .panel, .cash-page .panel,
+      .dashboard-page .panel, .financial-titles .surface, .movements .panel) {
     border-color: var(--border-soft);
     border-radius: var(--radius-panel);
     background: var(--surface-raised);
     box-shadow: var(--shadow-sm);
   }
 
-  :is(.customers-page, .products-page, .purchases-page, .suppliers-page, .invoices-page,
-      .financial-page, .addresses-page, .categories-page, .brands-page, .applications-page) {
+  :is(.customers-page, .products-page, .purchases-page, .suppliers-page, .invoices-page, .inventory-page,
+      .financial-page, .addresses-page, .categories-page, .brands-page, .applications-page,
+      .dashboard-page, .cash-page, .movements, .financial-titles) {
     :is(.metric-card, .metric, .category-card) {
       border-color: var(--border-soft);
       border-radius: var(--radius-panel);
       box-shadow: var(--shadow-sm);
+      padding-block: 9px;
     }
+
+    :is(.metric, .metric-card) strong { font-variant-numeric: tabular-nums; }
   }
 
   :is(.purchase-tabs, .address-tabs, .client-main-tabs, .supplier-main-tabs, .applications-page .tabs, .fiscal-page .section-tabs) {
@@ -53,20 +110,190 @@
     }
   }
 
-  thead th {
+  :is(.filters-bar, .filters-panel, .filters-main, .filters, .extra-filters, .filter-grid) {
+    :is(input:not([type='checkbox'], [type='radio']), select) {
+      border-color: var(--border);
+      border-radius: var(--radius-control);
+    }
+
+    :is(input, select):focus { border-color: var(--brand-green); }
+  }
+
+  :is(button, a):is(.primary-action, .primary-button, .primary, .finish-button) {
+    border-radius: var(--radius-control);
+    color: #fff;
+    background: var(--brand-gradient);
+
+    &:hover:not(:disabled) { background: var(--brand-green-dark); }
+  }
+
+  :is(button, a):is(.secondary-action, .secondary-button, .secondary, .filter-button, .outline, .ghost-button):not(.danger) {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
     color: var(--ink-soft);
-    border-bottom-color: var(--border);
-    background: var(--table-heading);
+    background: var(--surface);
+
+    &:hover:not(:disabled) {
+      border-color: var(--brand-green);
+      color: var(--brand-green-dark);
+      background: var(--surface-hover);
+    }
+  }
+
+  :is(.table-wrap, .table-scroll) {
+    scrollbar-color: #b7c9c6 transparent;
+    &:focus-visible { outline-offset: 1px; }
+  }
+
+  :is(.table-wrap, .table-scroll) table {
+    thead th {
+      padding-block: 7px;
+      color: var(--ink-soft);
+      border-bottom-color: var(--border);
+      background: var(--table-heading);
+      font-weight: 700;
+    }
+
+    tbody td {
+      padding-block: var(--table-cell-block, 6px);
+      border-bottom-color: var(--border-soft);
+    }
+
+    tbody tr:has(> td:not([colspan])) {
+      transition: background-color var(--motion-fast);
+      &:nth-child(even) { background-color: var(--table-stripe); }
+      &:is(:hover, :focus-within) { background-color: var(--surface-hover); }
+      &:is(.selected, [aria-selected='true'], :has(td input[type='checkbox']:checked)) {
+        background-color: var(--table-selected);
+        > :first-child { box-shadow: inset 3px 0 var(--brand-green); }
+      }
+    }
+
+    :is(th, td):is(.amount, .price-cell, .item-total) {
+      text-align: end;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    :is(th, td).actions { text-align: end; }
+
+    .row-actions {
+      justify-content: flex-end;
+      gap: 5px;
+    }
+
+    :is(button.row-action, button.icon-button, button.small-icon, .row-actions > button) {
+      --action-ink: var(--neutral-ink);
+      --action-bg: var(--surface);
+      --action-hover: var(--surface-green);
+      min-height: var(--row-action-height);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-control);
+      color: var(--action-ink);
+      background: var(--action-bg);
+
+      &:is(.delete, .danger) {
+        --action-ink: var(--danger);
+        --action-bg: #fff8f8;
+        --action-hover: var(--danger-bg);
+      }
+
+      &:hover:enabled {
+        border-color: currentColor;
+        background: var(--action-hover);
+      }
+    }
+
+    :is(button.row-action, button.icon-button, button.small-icon) {
+      min-width: var(--row-action-height);
+    }
+  }
+
+  :is(.status-pill, table .status, table .badge, table .origin, .payment-settings .badge) {
+    --indicator-color: var(--success-ink);
+    --indicator-bg: var(--success-bg);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: var(--radius-pill);
+    padding: 3px 7px;
+    color: var(--indicator-color);
+    background: var(--indicator-bg);
+    font-size: .71rem;
     font-weight: 700;
+    line-height: 1.25;
+    white-space: nowrap;
+
+    &:is(.inactive, .uf, .sent, .cancelled, .canceled) {
+      --indicator-color: var(--neutral-ink);
+      --indicator-bg: var(--neutral-bg);
+    }
+
+    &:is(.pending, .processing, .partial, .low) {
+      --indicator-color: var(--warning);
+      --indicator-bg: var(--warning-bg);
+    }
+
+    &:is(.rejected, .empty, .late) {
+      --indicator-color: var(--danger);
+      --indicator-bg: var(--danger-bg);
+    }
+
+    &.purchase {
+      --indicator-color: var(--info-ink);
+      --indicator-bg: var(--info-bg);
+    }
   }
 
-  tbody td { border-bottom-color: var(--border-soft); }
-
-  :is(.table-wrap, .table-scroll) table tbody tr:hover {
-    background: var(--surface-hover);
+  .payment-settings .badge:not(.active, .pending) {
+    --indicator-color: var(--neutral-ink);
+    --indicator-bg: var(--neutral-bg);
   }
 
-  :is(.table-wrap, .table-scroll):focus-visible { outline-offset: 1px; }
+  .fiscal-page .status-pill:not(.configured) {
+    --indicator-color: var(--warning);
+    --indicator-bg: var(--warning-bg);
+  }
+
+  .feedback:is(.success, .error) {
+    border: 1px solid var(--feedback-border);
+    border-inline-start: 3px solid var(--feedback-ink);
+    border-radius: var(--radius-control);
+    padding: 8px 11px;
+    color: var(--feedback-ink);
+    background: var(--feedback-bg);
+    animation: workspace-fade-in var(--motion-enter) ease-out both;
+
+    &.success {
+      --feedback-ink: var(--success-ink);
+      --feedback-bg: var(--success-bg);
+      --feedback-border: #c6e7d4;
+    }
+
+    &.error {
+      --feedback-ink: var(--danger);
+      --feedback-bg: var(--danger-bg);
+      --feedback-border: #f2ccd2;
+    }
+  }
+
+  .loading-state {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+
+    &::before {
+      width: 13px;
+      height: 13px;
+      flex: 0 0 13px;
+      border: 2px solid var(--border);
+      border-top-color: var(--brand-green-dark);
+      border-right-color: var(--brand-cyan);
+      border-radius: 50%;
+      content: '';
+    }
+  }
 
   :is(dialog, [role='dialog']) {
     border-color: var(--border);
@@ -77,12 +304,12 @@
   :is(.table-footer, .pagination, .panel-header) { border-color: var(--border-soft); }
 
   .stock-table {
-    min-width: 853px;
+    --table-cell-block: 3px;
+    min-width: 956px;
     table-layout: fixed;
 
     :is(th, td) { padding-inline: 6px; }
-    td { height: 36px; overflow-wrap: break-word; }
-    td.price-cell { white-space: normal; }
+    td { height: 35px; overflow-wrap: break-word; }
     :is(.stock-cell-label, .stock-product small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .selection-cell { width: 34px; padding-inline: 0; }
     .stock-code-column { width: 50px; }
@@ -90,10 +317,27 @@
     .stock-category-column { width: 91px; }
     .stock-location-column { width: 84px; }
     .stock-quantity-column { width: 55px; }
-    .stock-price-column { width: 77px; }
+    .stock-price-column { width: 100px; }
     .stock-status-column { width: 98px; }
     .stock-action-column { width: 45px; }
   }
+}
+
+@keyframes workspace-dialog-in {
+  from { opacity: 0; translate: 0 5px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@keyframes workspace-fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes workspace-loading {
+  to { rotate: 1turn; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #conteudo .loading-state::before { animation: workspace-loading 800ms linear infinite; }
 }
 
 @media (min-width: 890px) and (max-width: 1080px) {
@@ -106,7 +350,11 @@
 }
 
 @media (max-width: 640px) {
-  #conteudo :is(.page-hero, .invoice-hero, .fiscal-page > .page-heading, .sales-page > .hero) {
-    :is(.title-icon, .hero-icon, .heading-icon) { width: 40px; height: 40px; }
+  #conteudo {
+    :is(.table-wrap, .table-scroll) table {
+      :is(button.row-action, button.icon-button, button.small-icon, .row-actions > button) {
+        min-height: 36px;
+      }
+    }
   }
 }

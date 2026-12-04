@@ -95,7 +95,7 @@
         </thead>
         <tbody>
           @if (state().status === 'loading') {
-            <tr><td class="message" colspan="7"><p role="status">Carregando documentos fiscais…</p></td></tr>
+            <tr><td class="message" colspan="7"><p class="loading-state" role="status">Carregando documentos fiscais…</p></td></tr>
           } @else if (state().status === 'error') {
             <tr><td class="message" colspan="7"><p role="alert">Não foi possível carregar os documentos fiscais.</p>
               <button class="action" type="button" (click)="retry()">Tentar novamente</button></td></tr>

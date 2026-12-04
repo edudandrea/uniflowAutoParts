@@ -85,7 +85,7 @@
   @if (mensagem()) { <p class="feedback success" role="status">{{ mensagem() }}</p> }
   @if (erroAcao()) { <p class="feedback erro" role="alert">{{ erroAcao() }}</p> }
   @if (carregando()) {
-    <p class="feedback" role="status">Carregando municípios…</p>
+    <p class="feedback loading-state" role="status">Carregando municípios…</p>
   } @else if (erro()) {
     <p class="feedback erro" role="alert">{{ erro() }} <button type="button" (click)="carregar()">Tentar novamente</button></p>
   } @else {

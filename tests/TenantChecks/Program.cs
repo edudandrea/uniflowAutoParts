@@ -138,6 +138,44 @@ for (var tenantId = 1; tenantId <= 2; tenantId++)
     }
     client.DefaultRequestHeaders.Remove("X-Parts-CSRF");
     client.DefaultRequestHeaders.Add("X-Parts-CSRF", session.GetProperty("csrfToken").GetString());
+    const string c6Url = "/api/formas-pagamento/c6/cartoes";
+    Check((await client.GetFromJsonAsync<IntegracaoC6Response>(c6Url)) is { Configurada: false },
+        "Configuração C6 ficou visível para outra empresa.");
+    const string c6Secret = "segredo-c6-de-teste";
+    using (var certificadoC6 = NfeFixtures.Certificate())
+    using (var chaveC6 = System.Security.Cryptography.X509Certificates.RSACertificateExtensions.GetRSAPrivateKey(certificadoC6)!)
+    using (var upload = new MultipartFormDataContent())
+    {
+        upload.Add(new StringContent("homologacao"), "ambiente");
+        upload.Add(new StringContent($"app-{tenantId}"), "clientId");
+        upload.Add(new StringContent(c6Secret), "clientSecret");
+        upload.Add(new StringContent(certificadoC6.ExportCertificatePem()), "certificado", "cert.crt");
+        upload.Add(new StringContent(chaveC6.ExportPkcs8PrivateKeyPem()), "chavePrivada", "cert.key");
+        using var response = await client.PutAsync(c6Url, upload);
+        Check(response.StatusCode == HttpStatusCode.OK, "Não salvou configuração C6: " + response.StatusCode);
+    }
+    using (var update = new MultipartFormDataContent())
+    {
+        update.Add(new StringContent("homologacao"), "ambiente");
+        update.Add(new StringContent($"app-{tenantId}"), "clientId");
+        Check((await client.PutAsync(c6Url, update)).StatusCode == HttpStatusCode.OK, "Campos protegidos em branco não preservaram a configuração C6.");
+    }
+    using (var response = await client.GetAsync(c6Url))
+    {
+        var config = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Check(response.Headers.CacheControl?.NoStore == true && config.GetProperty("clientId").GetString() == $"app-{tenantId}" &&
+            config.GetProperty("configurada").GetBoolean() &&
+            config.EnumerateObject().Select(p => p.Name).Order().SequenceEqual(["ambiente", "clientId", "configurada"]),
+            "Consulta retornou dados protegidos, permitiu cache ou perdeu a configuração C6.");
+    }
+    await using (var paymentDb = new AppDbContext(options, Tenant(tenantId)))
+    {
+        var config = await paymentDb.IntegracoesC6.SingleAsync();
+        Check(config.SegredoProtegido.Length > c6Secret.Length && !config.SegredoProtegido.Contains(c6Secret) &&
+            !config.CertificadoProtegido.Contains("PRIVATE KEY"), "Credenciais do C6 foram armazenadas sem proteção.");
+    }
+    Check((await client.GetFromJsonAsync<IntegracaoC6Response>("/api/formas-pagamento/c6/boleto")) is { Configurada: false },
+        "Configuração de cartões alterou a do boleto.");
     const string certificateUrl = "/api/fiscal/certificado";
     Check((await client.GetAsync(certificateUrl)).StatusCode == HttpStatusCode.NoContent, "A conta começou com certificado indevido.");
     using (var certificado = NfeFixtures.Certificate(tenantId == 1 ? "11111111000111" : "22222222000122"))

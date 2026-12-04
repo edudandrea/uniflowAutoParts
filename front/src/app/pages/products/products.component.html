@@ -74,8 +74,8 @@
               <th>Descricao</th>
               <th>Marca</th>
               <th>Categoria</th>
-              <th>Compra</th>
-              <th>Venda</th>
+              <th class="amount" scope="col">Compra</th>
+              <th class="amount" scope="col">Venda</th>
               <th>NCM</th>
               <th>Impostos</th>
               <th>Status</th>
@@ -100,8 +100,8 @@
                 <td>{{ product.descricao }}</td>
                 <td>{{ product.marca }}</td>
                 <td>{{ product.categoria }}</td>
-                <td>{{ formatCurrency(product.precoCompra) }}</td>
-                <td>{{ formatCurrency(product.precoVenda) }}</td>
+                <td class="amount">{{ formatCurrency(product.precoCompra) }}</td>
+                <td class="amount">{{ formatCurrency(product.precoVenda) }}</td>
                 <td>{{ product.ncm || '-' }}</td>
                 <td>
                   @if (product.impostos) {
@@ -118,7 +118,7 @@
                 <td colspan="13">
                   <div class="empty-list">
                     <app-icon [name]="loadingProducts() ? 'info' : 'package'" />
-                    <strong>{{ loadingProducts() ? 'Carregando produtos' : 'Nenhum produto cadastrado' }}</strong>
+                    <strong [class.loading-state]="loadingProducts()" [attr.role]="loadingProducts() ? 'status' : null">{{ loadingProducts() ? 'Carregando produtos' : 'Nenhum produto cadastrado' }}</strong>
                     <small>{{ loadingProducts() ? 'Atualizando a pagina do catalogo.' : 'Cadastre um produto ou importe um arquivo para iniciar o catalogo.' }}</small>
                   </div>
                 </td>

@@ -45,7 +45,7 @@
   <section class="invoices-panel" aria-label="Notas fiscais cadastradas" [attr.aria-busy]="loading()">
     <header class="panel-header"><div><h2>Notas fiscais <span>({{ data()?.total ?? 0 }})</span></h2><p>Documentos de saída da sua empresa</p></div><div class="panel-actions"><button class="outline" type="button" (click)="openImport()"><app-icon name="upload" [size]="17" />Importar XML</button><button class="outline" type="button" [disabled]="loading() || !data()?.notas?.length" (click)="exportPage()"><app-icon name="download" [size]="17" />Exportar página</button></div></header>
     @if (loading()) {
-      <div class="empty-state" role="status"><app-icon name="file-text" [size]="36" /><h3>Carregando notas fiscais...</h3></div>
+      <div class="empty-state" role="status"><h3 class="loading-state">Carregando notas fiscais…</h3></div>
     } @else if (loadError()) {
       <div class="empty-state" role="alert"><app-icon name="info" [size]="36" /><h3>{{ loadError() }}</h3><button class="outline" type="button" (click)="loadPage(page())">Tentar novamente</button></div>
     } @else {
@@ -120,7 +120,7 @@
 </dialog>
 
 <dialog #historyDialog class="fiscal-dialog" aria-labelledby="history-title"><header><h2 id="history-title">Eventos da NF-e {{ historyNote()?.numero }}</h2><button type="button" class="small-icon" aria-label="Fechar histórico" (click)="closeHistory()"><app-icon name="x" /></button></header>
-  @if (historyBusy()) { <p>Carregando eventos...</p> }
+  @if (historyBusy()) { <p class="loading-state" role="status">Carregando eventos…</p> }
   @for (evento of history(); track evento.id) { <section class="event-history-item"><h3>{{ evento.tipo === '110111' ? 'Cancelamento' : 'Carta de correção' }} · {{ evento.sequencia }} · {{ evento.situacao }}</h3><p>{{ evento.texto }}</p><p>SEFAZ {{ evento.codigo }}: {{ evento.motivo }}</p><p>Protocolo: {{ evento.protocolo || 'Aguardando confirmação' }}</p><button class="outline" type="button" [disabled]="evento.situacao !== 'Confirmado'" (click)="downloadEvent(evento)">Baixar XML do evento</button></section> } @empty { @if (!historyBusy() && !historyError()) { <p>Nenhum evento registrado para esta nota.</p> } }
   @if (historyError()) { <p role="alert" class="error">{{ historyError() }}</p> }
   <footer><button class="outline" type="button" (click)="closeHistory()">Fechar</button></footer>

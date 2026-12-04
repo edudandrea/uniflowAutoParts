@@ -7,7 +7,9 @@
       </button>
       @if (session.session()?.empresa; as company) {
         <div class="workspace-company">
-          <app-icon name="store" [size]="19" />
+          <app-company-logo [decorative]="true">
+            <app-icon name="store" [size]="19" aria-hidden="true" />
+          </app-company-logo>
           <div>
             <strong [title]="company.nome">{{ company.nome }}</strong>
             @if (company.cnpj) { <small>CNPJ {{ company.cnpj }}</small> }

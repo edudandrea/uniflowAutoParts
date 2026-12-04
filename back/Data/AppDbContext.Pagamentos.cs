@@ -6,10 +6,20 @@ namespace back.Data;
 public partial class AppDbContext
 {
     public DbSet<FormaPagamento> FormasPagamento => Set<FormaPagamento>();
+    public DbSet<IntegracaoC6> IntegracoesC6 => Set<IntegracaoC6>();
     public DbSet<ConfirmacaoPix> ConfirmacoesPix => Set<ConfirmacaoPix>();
 
     private void ConfigurarPagamentos(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<IntegracaoC6>(entity =>
+        {
+            entity.HasKey(e => new { e.EmpresaId, e.Produto });
+            entity.HasQueryFilter(e => e.EmpresaId == CurrentEmpresaId);
+            entity.HasOne<Empresas>().WithMany().HasForeignKey(e => e.EmpresaId).OnDelete(DeleteBehavior.Restrict);
+            entity.Property(e => e.Produto).HasMaxLength(16);
+            entity.Property(e => e.Ambiente).HasMaxLength(16);
+            entity.Property(e => e.ClientId).HasMaxLength(256);
+        });
         modelBuilder.Entity<FormaPagamento>(entity =>
         {
             entity.HasKey(e => new { e.EmpresaId, e.Tipo });

@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { environment } from '../../environments/environment';
 import { FiscalCertificateStatus, FiscalTaxSettings, FiscalEnvironment, FiscalEnvironmentSettings } from './fiscal-certificate.service';
-import { PaymentMethod, PixConfirmation, PixQr } from './payment.models';
+import { C6Configuration, C6Product, PaymentMethod, PixConfirmation, PixQr } from './payment.models';
 
 import {
   DestinatarioFiscalData, EmitenteFiscalData, EmitenteFiscalResponse, EmitirNfePayload, EmissaoNfeResponse, NotaFiscalEventoHistorico,
@@ -46,6 +46,14 @@ export class ApiService {
 
   salvarFormaPagamento(method: PaymentMethod) {
     return this.http.put<PaymentMethod>(`${this.apiUrl}/formas-pagamento/${method.tipo}`, method);
+  }
+
+  consultarIntegracaoC6(produto: C6Product) {
+    return this.http.get<C6Configuration>(`${this.apiUrl}/formas-pagamento/c6/${produto}`);
+  }
+
+  salvarIntegracaoC6(produto: C6Product, configuracao: FormData) {
+    return this.http.put<C6Configuration>(`${this.apiUrl}/formas-pagamento/c6/${produto}`, configuracao);
   }
 
   gerarQrPix(pagamentoId: string, valor: number) {

@@ -17,7 +17,7 @@
   </header>
 
   @if (state().status === 'loading') {
-    <p class="notice" role="status">Carregando dados financeiros…</p>
+    <p class="notice loading-state" role="status">Carregando dados financeiros…</p>
   }
   @if (state().status === 'error') {
     <div class="notice error" role="alert">
@@ -156,7 +156,7 @@
                   <th scope="col">Documento</th>
                   <th scope="col">Cliente ou fornecedor</th>
                   <th scope="col">Origem</th>
-                  <th scope="col">Valor</th>
+                  <th scope="col" class="amount">Valor</th>
                 </tr></thead>
                 <tbody>
                   @for (document of report.documentos; track document.origem + document.id) {
@@ -165,7 +165,7 @@
                       <td>{{ document.tipo === 'NFCe' ? 'NFC-e' : 'NF-e' }} {{ document.numero }}{{ document.serie ? ' · Série ' + document.serie : '' }}</td>
                       <td>{{ document.nome?.trim() || '—' }}</td>
                       <td><span class="origin" [class.purchase]="document.origem === 'compra'">{{ document.origem === 'compra' ? 'Compra' : 'Saída fiscal' }}</span></td>
-                      <td>{{ formatCurrency(document.valor) }}</td>
+                      <td class="amount">{{ formatCurrency(document.valor) }}</td>
                     </tr>
                   }
                 </tbody>

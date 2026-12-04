@@ -18,12 +18,12 @@
   height: calc(100dvh - var(--workspace-bar-height));
   overflow: auto;
   scrollbar-width: thin;
-  padding: 17px 12px 12px;
+  padding: 14px 12px 10px;
   border-right: 1px solid var(--border);
   background: linear-gradient(180deg, #fbfdfd 70%, #edf8f4);
 }
 
-.sidebar-heading { margin: 0 0 21px; padding-inline: 7px; }
+.sidebar-heading { margin: 0 0 16px; padding-inline: 7px; }
 
 .brand {
   display: block;
@@ -53,7 +53,7 @@ nav { display: grid; gap: 3px; }
 .nav-item:hover, .nav-child:hover { color: var(--brand-green-dark); background: #ecf8f1; }
 .nav-item.active, .nav-child.active { color: #075c31; background: #daf4e6; font-weight: 700; }
 .nav-item span, .nav-child span { overflow-wrap: normal; }
-.expand-icon { margin-left: auto; }
+.expand-icon { margin-left: auto; transition: rotate var(--motion-fast) var(--motion-ease); }
 .nav-toggle[aria-expanded='true'] .expand-icon { rotate: 180deg; }
 .nav-children { margin: 4px 0 5px 18px; border-left: 1px solid #d4eadf; padding-left: 5px; }
 .nav-child { min-height: 34px; gap: 7px; padding: 4px 6px; font-size: .76rem; }
@@ -114,7 +114,12 @@ nav { display: grid; gap: 3px; }
   border-radius: var(--radius-control);
   background: var(--surface);
 }
-.workspace-company > app-icon { color: var(--brand-green-dark); }
+.workspace-company > app-company-logo {
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  color: var(--brand-green-dark);
+}
 .workspace-company > div { display: grid; gap: 2px; }
 .workspace-company strong, .workspace-company small {
   color: var(--ink);
@@ -201,7 +206,7 @@ nav { display: grid; gap: 3px; }
 .account-menu app-company-logo { justify-content: flex-start; width: 90px; height: 44px; margin-bottom: 4px; }
 .account-user { display: grid; gap: 3px; margin-block: 5px; border-top: 1px solid var(--border-soft); padding-top: 9px; }
 
-.company-content { min-width: 0; padding: clamp(12px, 1.4vw, 22px); }
+.company-content { min-width: 0; padding: clamp(10px, 1.2vw, 18px); }
 .session-error { padding: 12px; border-radius: 8px; color: var(--danger); background: #fff0f1; }
 
 .support-dialog {

@@ -1,7 +1,7 @@
 <section class="dashboard-page" aria-labelledby="dashboard-title">
   <header class="dashboard-heading">
     <div>
-      <h1 id="dashboard-title">{{ greeting() }} <span aria-hidden="true">👋</span></h1>
+      <h1 id="dashboard-title">{{ greeting() }}</h1>
       <p>Aqui está o resumo da sua operação.</p>
     </div>
     <label class="period-control">
@@ -90,7 +90,7 @@
         } @else {
           <div class="panel-empty chart-placeholder">
             <app-icon name="chart-no-axes-combined" [size]="24" />
-            <span>{{ state().status === 'loading' ? 'Carregando indicadores…' : 'Gráfico indisponível no momento.' }}</span>
+            <span [class.loading-state]="state().status === 'loading'">{{ state().status === 'loading' ? 'Carregando indicadores…' : 'Gráfico indisponível no momento.' }}</span>
           </div>
         }
       </article>

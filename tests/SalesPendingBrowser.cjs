@@ -15,6 +15,7 @@ const address = { inscricaoEstadual: '0290123456', indicadorIe: 1, consumidorFin
 const session = { authenticated: true, available: true, portalUrl: null, empresa: { id: 1, nome: 'AutoParts', razaoSocial: 'AutoParts', cnpj: '12345678000195', hubTenantId: 'visual-1' }, usuario: { id: '1', sujeito: 'visual-1', nome: 'Usuário de teste', email: 'visual@example.test', perfil: 'Operador' } };
 let addressRequests = 0, emissions = 0, consultations = 0, confirmations = 0;
 let paymentId;
+const c6Configurations = new Map();
 const invoice = { id: 37, numero: '2', serie: '1', chaveAcesso: '43'+'1'.repeat(42), ambiente: 1, situacao: 'Processando', codigo: '', motivo: 'Aguardando validação da SEFAZ', protocolo: '', podeReenviar: false };
 const certificate = { fileName: 'fixture.pfx', base64: 'browser-fixture-only', password: 'fixture-only', uf: 'RS', environment: 'producao' };
 const fixtures = { '/api/auth/session': session, '/api/fiscal/ambiente': { environment: 'producao', seriePadrao: 1 }, '/api/clientes': [customer], '/api/produtos': { produtos: [product], total: 1 }, '/api/fiscal/destinatario/7': address, '/api/formas-pagamento': [{ tipo: 'pix', ativa: true }, { tipo: 'boleto', ativa: true }, { tipo: 'debito', ativa: false }] };
@@ -22,6 +23,25 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/')) {
     if (fixtureCertificateResponse(req, res, url.pathname)) return;
+    const c6Product = /^\/api\/formas-pagamento\/c6\/(cartoes|boleto)$/.exec(url.pathname)?.[1];
+    if (c6Product && req.method === 'GET') {
+      const config = c6Configurations.get(c6Product) ?? { ambiente: 'homologacao', clientId: '', configurada: false };
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(config));
+      return;
+    }
+    if (c6Product && req.method === 'PUT') {
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', () => {
+        for (const value of ['producao', 'app-c6-fixture', 'secret-c6-fixture', 'cert.crt', 'cert.key']) {
+          assert.ok(body.includes(value), `Formulário C6 não enviou ${value}`);
+        }
+        const config = { ambiente: 'producao', clientId: 'app-c6-fixture', configurada: true };
+        c6Configurations.set(c6Product, config);
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(config));
+      });
+      return;
+    }
     if (req.method === 'PUT' && url.pathname === '/api/formas-pagamento/pix') {
       let body = '';
       req.on('data', chunk => { body += chunk; });
@@ -77,7 +97,7 @@ const server = http.createServer((req, res) => {
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'autoparts-nfe-review-'));
-  const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless', '--disable-gpu', '--no-first-run', '--disable-extensions', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
+  const edge = spawn('C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', ['--headless', '--disable-gpu', '--no-first-run', '--disable-extensions', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { windowsHide: true, stdio: 'inherit' });
   let socket;
   const errors = [];
   try {
@@ -92,7 +112,10 @@ const server = http.createServer((req, res) => {
     }
     assert.ok(targets, 'Browser failed to start');
     socket = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
-    await new Promise(r => socket.addEventListener('open', r, { once: true }));
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('open', resolve, { once: true });
+      socket.addEventListener('error', event => reject(new Error(event.message || 'Falha ao conectar ao Edge')), { once: true });
+    });
     let sequence = 0; const pending = new Map();
     const send = (method, params = {}) => new Promise((resolve, reject) => { const id = ++sequence; pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })); });
     socket.onmessage = e => { const m = JSON.parse(e.data); if (m.id) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.reject(m.error) : p.resolve(m.result); } else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails); };
@@ -171,7 +194,37 @@ const server = http.createServer((req, res) => {
       return true;
     })()`);
     await waitFor("document.querySelector('.payment-settings .success')?.textContent.includes('salva')");
+    const openC6 = async label => {
+      await evaluate(`document.querySelector('button[aria-label="' + ${JSON.stringify(label)} + '"]').click(); true`);
+      await evaluate("Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Configurar integração').click(); true");
+      await waitFor("!!document.querySelector('#payment-c6-client-id')");
+    };
+    await openC6('Editar Cartão de débito');
+    await evaluate(`(() => {
+      const environment = document.querySelector('#payment-c6-environment');
+      environment.value = 'producao';
+      environment.dispatchEvent(new Event('change', { bubbles: true }));
+      const clientId = document.querySelector('#payment-c6-client-id');
+      clientId.value = 'app-c6-fixture';
+      clientId.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#payment-c6-secret').value = 'secret-c6-fixture';
+      for (const [id, filename] of [['payment-c6-certificate', 'cert.crt'], ['payment-c6-key', 'cert.key']]) {
+        const files = new DataTransfer();
+        files.items.add(new File(['browser-fixture-only'], filename));
+        document.getElementById(id).files = files.files;
+      }
+      return true;
+    })()`);
+    await evaluate("document.querySelector('.payment-settings form button[type=submit]').click(); true");
+    await waitFor("document.querySelector('.payment-settings .success')?.textContent.includes('Configuração do C6 salva')");
+    assert.equal(await evaluate("document.querySelector('#payment-c6-secret').value"), '');
+    await openC6('Cadastrar Cartão de crédito');
+    assert.equal(await evaluate("document.querySelector('#payment-c6-client-id').value"), 'app-c6-fixture');
+    assert.equal(await evaluate("document.querySelector('#payment-c6-environment').value"), 'producao');
+    await openC6('Editar Boleto');
+    assert.equal(await evaluate("document.querySelector('#payment-c6-client-id').value"), '');
+    assert.equal(await evaluate("document.querySelector('#payment-c6-secret').required"), true);
     assert.deepEqual(errors, [], 'Browser runtime errors');
-    console.log('Sales browser checks passed: payment settings, registered options, Pix QR Code, confirmation before NF-e, pending sale recovery and desktop/mobile review. Mock API only.');
+    console.log('Sales browser checks passed: C6 and Pix settings, Pix QR Code, confirmation before NF-e, pending sale recovery and desktop/mobile review. Mock API only.');
   } finally { socket?.close(); edge.kill(); server.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; server.close(); });

@@ -78,7 +78,7 @@
               <th>Emissao</th>
               <th>Previsao</th>
               <th>Itens</th>
-              <th>Total (R$)</th>
+              <th class="amount" scope="col">Total (R$)</th>
               <th>Status</th>
               <th>Acoes</th>
             </tr>
@@ -97,7 +97,7 @@
                 <td>{{ order.emissao }}</td>
                 <td>{{ order.previsao }}</td>
                 <td>{{ order.itens }}</td>
-                <td>{{ formatCurrency(order.total) }}</td>
+                <td class="amount">{{ formatCurrency(order.total) }}</td>
                 <td><span class="status-pill" [class]="statusClass(order.status)">{{ order.status }}</span></td>
                 <td><button class="row-action" type="button" aria-label="Acoes">...</button></td>
               </tr>

@@ -15,6 +15,15 @@ export interface PaymentMethod {
   cidadeRecebedor: string | null;
 }
 
+export type C6Product = 'boleto' | 'cartoes';
+export type C6Environment = 'homologacao' | 'producao';
+
+export interface C6Configuration {
+  ambiente: C6Environment;
+  clientId: string;
+  configurada: boolean;
+}
+
 export interface PixQr {
   payload: string;
   pngBase64: string;

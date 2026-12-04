@@ -18,11 +18,31 @@
   --surface-hover: #eff9f3;
   --surface-chrome: #f8fafc;
   --table-heading: #ebf0f5;
+  --table-selected: #ddf4e8;
+  --table-stripe: #f8fafb;
   --border: #d9e2e9;
   --border-soft: #e6ecf1;
   --focus-ring: #09965726;
   --radius-panel: 10px;
   --radius-control: 7px;
+  --radius-pill: 999px;
+  --control-height: 38px;
+  --control-touch: 44px;
+  --row-action-height: 30px;
+  --panel-inset: 12px;
+  --page-gap: 10px;
+  --motion-fast: 140ms;
+  --motion-enter: 180ms;
+  --motion-ease: cubic-bezier(.2, .75, .25, 1);
+  --success-bg: #e4f5eb;
+  --success-ink: #075d37;
+  --neutral-bg: #edf2f6;
+  --neutral-ink: #40556b;
+  --warning-bg: #fff2d6;
+  --danger-bg: #fcecee;
+  --info-bg: #e8f3f9;
+  --info-ink: #215873;
+  --modal-scrim: #10223a72;
   --warning: #8a5b08;
   --danger: #b42318;
   --brand-gradient: linear-gradient(135deg, var(--brand-green-dark), #085e3d);
@@ -31,6 +51,13 @@
     linear-gradient(150deg, #f6f8fa, #edf3f5);
   --shadow-sm: 0 1px 3px #12344308, 0 4px 13px #12344307;
   --shadow-lg: 0 18px 48px #173e3b25;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-enter: 0ms;
+  }
 }
 
 * {
@@ -68,7 +95,7 @@ body {
 
 label {
   display: grid;
-  gap: 7px;
+  gap: 5px;
   color: #31495a;
   font-size: 0.92rem;
   font-weight: 600;
@@ -77,10 +104,10 @@ label {
 input,
 select {
   width: 100%;
-  min-height: 48px;
+  min-height: var(--control-height);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0 14px;
+  border-radius: var(--radius-control);
+  padding: 0 11px;
   color: var(--ink);
   background: #fff;
   font: inherit;
@@ -89,6 +116,10 @@ select {
 
 textarea {
   max-width: 100%;
+}
+
+input:is([type='checkbox'], [type='radio']) {
+  accent-color: var(--brand-green-dark);
 }
 
 img,
@@ -143,10 +174,10 @@ textarea:focus {
 }
 
 button {
-  min-height: 48px;
-  border-radius: 8px;
+  min-height: var(--control-height);
+  border-radius: var(--radius-control);
   border: 0;
-  padding: 0 18px;
+  padding: 0 14px;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -203,7 +234,7 @@ button:disabled {
 
 .ghost-button,
 .icon-button {
-  min-height: 42px;
+  min-height: var(--control-height);
   border: 1px solid var(--border);
   color: #254154;
   background: #fff;
@@ -214,19 +245,19 @@ button:disabled {
 }
 
 .icon-button {
-  width: 42px;
+  width: var(--control-height);
   padding: 0;
 }
 
 .page-hero {
   position: relative;
   isolation: isolate;
-  min-height: 88px;
+  min-height: 70px;
   overflow: hidden;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-panel);
-  margin-bottom: 14px;
-  padding: 16px 18px;
+  margin-bottom: var(--page-gap);
+  padding: 12px 14px;
   background: var(--surface-raised);
   box-shadow: var(--shadow-sm);
 }
@@ -305,11 +336,11 @@ button:disabled {
   grid-template-areas: "title actions";
   align-items: center;
   gap: 18px;
-  min-height: 88px;
+  min-height: 70px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-panel);
-  margin-bottom: 14px;
-  padding: 16px 18px;
+  margin-bottom: var(--page-gap);
+  padding: 12px 14px;
   background: var(--surface-raised);
   box-shadow: var(--shadow-sm);
 }
@@ -371,7 +402,7 @@ button:disabled {
   input,
   select,
   button {
-    min-height: 44px;
+    min-height: var(--control-touch);
   }
 
   .primary-button,
@@ -436,13 +467,13 @@ button:disabled {
   display: grid;
   justify-items: center;
   gap: 6px;
-  padding: 28px;
+  padding: 22px;
   color: var(--muted);
   text-align: center;
 }
 
 .empty-list.compact {
-  padding: 18px;
+  padding: 14px;
 }
 
 .empty-list .material-symbol {

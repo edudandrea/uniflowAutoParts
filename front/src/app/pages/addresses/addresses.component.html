@@ -106,7 +106,7 @@
 
     @if (mensagem()) { <p class="feedback success" role="status">{{ mensagem() }}</p> }
     @if (carregando()) {
-      <p class="feedback" role="status">Carregando endereços…</p>
+      <p class="feedback loading-state" role="status">Carregando endereços…</p>
     } @else if (erro()) {
       <p class="feedback error" role="alert">{{ erro() }} <button type="button" (click)="carregarEnderecos()">Tentar novamente</button></p>
     } @else {

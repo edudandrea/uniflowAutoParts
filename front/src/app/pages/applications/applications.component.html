@@ -10,7 +10,7 @@
   </header>
 
   @if (loading()) {
-    <p role="status">Carregando produtos...</p>
+    <p class="loading-state" role="status">Carregando produtos…</p>
   } @else if (loadError()) {
     <div class="empty-list" role="alert">
       <strong>{{ loadError() }}</strong>

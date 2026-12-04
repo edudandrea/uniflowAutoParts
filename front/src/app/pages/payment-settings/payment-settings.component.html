@@ -18,7 +18,7 @@
 
   @if (!loaded()) {
     @if (busy()) {
-      <p role="status">Carregando formas de pagamento…</p>
+      <p class="loading-state" role="status">Carregando formas de pagamento…</p>
     } @else {
       <button class="secondary" type="button" (click)="load()">Tentar novamente</button>
     }
@@ -78,7 +78,7 @@
 
       @if (editing(); as draft) {
         @if (editingType(); as entry) {
-          <form class="panel editor" aria-labelledby="method-heading" ngNativeValidate (ngSubmit)="save(draft)">
+          <form class="panel editor" aria-labelledby="method-heading" ngNativeValidate #editorForm (ngSubmit)="save(draft, editorForm)">
             <header class="method-heading">
               <ng-container [ngTemplateOutlet]="methodIcon" [ngTemplateOutletContext]="{ $implicit: entry }" />
               <div class="heading-text">
@@ -95,7 +95,7 @@
             <div class="panel-nav editor-nav" role="group" aria-label="Seções da forma de pagamento">
               @for (item of sections; track item.id) {
                 <button type="button" [class.current]="section() === item.id" [attr.aria-pressed]="section() === item.id"
-                  [disabled]="busy()" (click)="section.set(item.id)">
+                  [disabled]="busy()" (click)="selectSection(item.id)">
                   <app-icon [name]="item.icon" [size]="16" /> {{ item.label }}
                 </button>
               }
@@ -152,7 +152,10 @@
                       @if (draft.tipo === 'pix') {
                         <p>O Pix permite recebimento instantâneo. O sistema usa a chave cadastrada para gerar o QR Code na venda e permite registrar a confirmação do pagamento.</p>
                       } @else {
-                        <p>Ao ativar esta forma de pagamento, ela fica disponível para registrar pagamentos nas vendas.</p>
+                        <p>Ative esta forma de pagamento para exibi-la nas vendas. O processamento depende da conexão com o C6.</p>
+                        <button class="secondary integration-link" type="button" [disabled]="busy()" (click)="selectSection('integrations')">
+                          Configurar integração
+                        </button>
                       }
                     </div>
                   </aside>
@@ -165,20 +168,81 @@
                 </footer>
               }
               @case ('integrations') {
-                <div class="editor-content">
-                  <aside class="notice">
-                    <span class="icon-tile accent"><app-icon name="link" [size]="19" /></span>
-                    <div>
-                      @if (draft.tipo === 'pix') {
+                @if (draft.tipo === 'pix') {
+                  <div class="editor-content">
+                    <aside class="notice">
+                      <span class="icon-tile accent"><app-icon name="link" [size]="19" /></span>
+                      <div>
                         <h3>Pix estático</h3>
                         <p>O sistema gera o QR Code com a chave cadastrada no seu banco. A confirmação do recebimento é registrada na venda.</p>
-                      } @else {
-                        <h3>Integração com o C6 pendente</h3>
-                        <p>Você pode ativar esta forma de pagamento para registrar vendas enquanto a integração está pendente.</p>
-                      }
+                      </div>
+                    </aside>
+                  </div>
+                } @else if (c6Draft(); as config) {
+                  @let credentialsRequired = c6CredentialsRequired(config);
+                  <div class="editor-content">
+                    <aside class="notice">
+                      <span class="icon-tile accent"><app-icon name="link" [size]="19" /></span>
+                      <div>
+                        <h3>{{ c6Product() === 'boleto' ? 'Boleto C6 Bank' : 'Checkout C6 Pay' }}</h3>
+                        <p>{{ config.configurada ? 'Credenciais salvas. Conexão com o C6 pendente.' : 'Informe as credenciais da API fornecidas pelo C6.' }}</p>
+                        @if (c6Product() === 'cartoes') {
+                          <p>Crédito e débito compartilham esta configuração.</p>
+                        }
+                      </div>
+                    </aside>
+                    <div class="credential-fields">
+                      <div>
+                        <label for="payment-c6-environment">Ambiente</label>
+                        <select id="payment-c6-environment" name="ambiente" [(ngModel)]="config.ambiente" [disabled]="busy()">
+                          <option value="homologacao">Homologação</option>
+                          <option value="producao">Produção</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label for="payment-c6-client-id">Client ID</label>
+                        <input id="payment-c6-client-id" name="clientId" [(ngModel)]="config.clientId" maxlength="256"
+                          autocomplete="off" required [readOnly]="busy()" />
+                      </div>
+                      <div class="key-field">
+                        <label for="payment-c6-secret">Client Secret</label>
+                        <input id="payment-c6-secret" name="clientSecret" type="password" maxlength="1024" autocomplete="new-password"
+                          [required]="credentialsRequired" [readOnly]="busy()" aria-describedby="payment-c6-credentials-hint" />
+                      </div>
+                      <div>
+                        <label for="payment-c6-certificate">Certificado (.crt ou .pem)</label>
+                        <input id="payment-c6-certificate" name="certificado" type="file" accept=".crt,.pem"
+                          [required]="credentialsRequired" [disabled]="busy()" aria-describedby="payment-c6-credentials-hint" />
+                      </div>
+                      <div>
+                        <label for="payment-c6-key">Chave privada (.key ou .pem)</label>
+                        <input id="payment-c6-key" name="chavePrivada" type="file" accept=".key,.pem"
+                          [required]="credentialsRequired" [disabled]="busy()" aria-describedby="payment-c6-credentials-hint" />
+                      </div>
                     </div>
-                  </aside>
-                </div>
+                    <p class="credentials-hint" id="payment-c6-credentials-hint">
+                      @if (credentialsRequired) {
+                        Use as credenciais do ambiente selecionado e envie o certificado e a chave privada correspondentes.
+                      } @else {
+                        Deixe o segredo e os arquivos em branco para manter os dados salvos. Para trocar o certificado, envie os dois arquivos.
+                      }
+                    </p>
+                  </div>
+                  <footer class="actions">
+                    <button class="secondary" type="button" [disabled]="busy()" (click)="cancelC6(editorForm)">Cancelar</button>
+                    <button class="primary" type="submit" [disabled]="busy()">
+                      <app-icon name="save" [size]="16" /> {{ busy() ? 'Salvando…' : 'Salvar configuração' }}
+                    </button>
+                  </footer>
+                } @else {
+                  <div class="editor-content">
+                    @if (busy()) {
+                      <p class="loading-state" role="status">Carregando configuração do C6…</p>
+                    } @else {
+                      <button class="secondary" type="button" (click)="loadC6()">Tentar novamente</button>
+                    }
+                  </div>
+                }
               }
               @case ('rules') {
                 <div class="editor-content">

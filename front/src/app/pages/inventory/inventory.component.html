@@ -73,7 +73,7 @@
     <p class="stock-notice error" role="alert">{{ loadError() }} <button type="button" (click)="carregarEstoque()">Tentar novamente</button></p>
   }
   @if (loading()) {
-    <p class="stock-notice" role="status">Carregando estoque...</p>
+    <p class="stock-notice loading-state" role="status">Carregando estoque…</p>
   }
 
   @if (activeTab() === 'conferences') {
@@ -82,15 +82,15 @@
         <div><h2>Conferir itens das notas importadas</h2><p>Retome a conferência sem importar o XML novamente.</p></div>
         <button class="secondary-action" type="button" [disabled]="loadingEntradas()" (click)="carregarEntradas()">Atualizar notas</button>
       </header>
-      @if (loadingEntradas()) { <p role="status">Carregando notas importadas...</p> }
+      @if (loadingEntradas()) { <p class="loading-state" role="status">Carregando notas importadas…</p> }
       @if (entradasError()) { <p role="alert">{{ entradasError() }}</p> }
       @if (!loadingEntradas() && !entradasError()) {
       <div class="table-wrap"><table>
-          <thead><tr><th>NF-e / Série</th><th>Fornecedor</th><th>Importação</th><th>Total</th><th>Situação</th><th>Ações</th></tr></thead>
+          <thead><tr><th>NF-e / Série</th><th>Fornecedor</th><th>Importação</th><th scope="col" class="amount">Total</th><th>Situação</th><th>Ações</th></tr></thead>
           <tbody>
             @for (entrada of entradasCompra(); track entrada.entradaCompraId) {
               <tr><td>{{ entrada.numeroNfe }}/{{ entrada.serie }}</td><td>{{ entrada.fornecedorNome }}</td>
-                <td>{{ formatDate(entrada.importadoEm) }}</td><td>{{ formatCurrency(entrada.valorTotal) }}</td>
+                <td>{{ formatDate(entrada.importadoEm) }}</td><td class="amount">{{ formatCurrency(entrada.valorTotal) }}</td>
                 <td>{{ entrada.status === 'Conferida' ? 'Conferida' : 'Em conferência' }}</td>
                 <td><button class="secondary-action" type="button" (click)="conferirEntrada(entrada.entradaCompraId)">{{ entrada.status === 'Conferida' ? 'Ver itens' : 'Conferir itens' }}</button></td>
               </tr>
@@ -168,10 +168,10 @@
               <th class="stock-location-column" scope="col">Localização</th>
               <th class="stock-quantity-column" scope="col">Estoque</th>
               <th class="stock-quantity-column" scope="col">Est. min.</th>
-              <th class="stock-price-column" scope="col">Custo (R$)</th>
-              <th class="stock-price-column" scope="col">Venda (R$)</th>
+              <th class="stock-price-column amount" scope="col">Custo (R$)</th>
+              <th class="stock-price-column amount" scope="col">Venda (R$)</th>
               <th class="stock-status-column" scope="col">Situação</th>
-              <th class="stock-action-column" scope="col">Ações</th>
+              <th class="stock-action-column actions" scope="col">Ações</th>
             </tr>
           </thead>
           <tbody>
@@ -208,7 +208,8 @@
                 <td class="price-cell">{{ formatCurrency(product.custo) }}</td>
                 <td class="price-cell sale-price">{{ formatCurrency(product.valor) }}</td>
                 <td><span class="status-pill" [class]="statusClass(product)">{{ statusFor(product) }}</span></td>
-                <td><button class="row-action" type="button" [attr.aria-label]="'Ações do item ' + product.codigo"><app-icon name="ellipsis" [size]="18" /></button></td>
+                <td class="actions"><button class="row-action" type="button" title="Ver detalhes" [attr.aria-label]="'Ver detalhes do item ' + product.codigo"
+                  (click)="$event.stopPropagation(); selecionarProduto(product.codigo)"><app-icon name="eye" [size]="16" /></button></td>
               </tr>
             } @empty {
               <tr>
@@ -475,7 +476,7 @@
                     <th>CFOP</th>
                     <th>Qtd. NF</th>
                     <th>Recebido</th>
-                    <th>Custo</th>
+                    <th class="amount" scope="col">Custo</th>
                     <th>Situação</th>
                   </tr>
                 </thead>
@@ -492,7 +493,7 @@
                         [attr.aria-label]="'Quantidade recebida do item ' + item.numeroItem"
                         [disabled]="savingConference() || nfe.status === 'Conferida'" [ngModel]="item.quantidadeRecebida"
                         (ngModelChange)="alterarItem(item.numeroItem, 'quantidadeRecebida', $event)" /> {{ item.unidadeComercial }}</td>
-                      <td>{{ formatCurrency(item.custoUnitario) }}</td>
+                      <td class="amount">{{ formatCurrency(item.custoUnitario) }}</td>
                       <td>
                         <select [attr.aria-label]="'Produto do item ' + item.numeroItem" [ngModel]="item.produtoId"
                           [disabled]="loading() || !!loadError() || savingConference() || nfe.status === 'Conferida'"
