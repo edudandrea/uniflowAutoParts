@@ -70,6 +70,7 @@ sessao e nao liberam a empresa 1 como alternativa.
 | `role` | Perfil | Perfil concedido pelo HUB para este projeto |
 | `tenant_name`, `tenant_nome_fantasia`, `tenant_razao_social` | Perfil | Nome de exibição, nome fantasia e razão social do cliente autorizado |
 | `tenant_cnpj` | Perfil | CNPJ do cliente autorizado |
+| `tenant_logo_url` | Perfil | URL temporária da logo cadastrada para a empresa contratante |
 | `tenant_inscricao_estadual` | Perfil | Inscrição estadual, quando cadastrada |
 | `tenant_logradouro`, `tenant_numero`, `tenant_complemento`, `tenant_bairro` | Perfil | Endereço da empresa, quando cadastrado |
 | `tenant_municipio`, `tenant_uf`, `tenant_cep` | Perfil | Município, UF e CEP, quando cadastrados |
@@ -87,6 +88,10 @@ a cada login, sem apagar complementos locais quando um campo estiver ausente no 
 Clientes `people-*` fornecem os campos disponíveis do cadastro de empresas;
 clientes `central-*` fornecem nome e CNPJ do cadastro de clientes da central,
 que atualmente não possui endereço ou inscrição estadual.
+
+Para empresas contratantes com logo PNG ou JPEG, o HUB envia uma URL temporária
+no perfil do projeto externo. O AutoParts usa essa URL no cabeçalho e no DANFE
+gerado a partir do XML autorizado. O HUB renova a URL a cada novo login.
 
 Publique as alterações do HUB (`UniflowPeople`) e do AutoParts e efetue um novo
 login para receber o perfil atualizado. Uma sessão já aberta conserva o perfil
