@@ -20,7 +20,10 @@ public sealed class AmbienteFiscalController(AppDbContext db, TenantContext tena
         var serie = await db.ConfiguracoesFiscais.Where(c => c.EmpresaId == tenant.EmpresaId).Select(c => (int?)c.SeriePadrao).SingleOrDefaultAsync(cancellationToken) ?? 1;
         var regime = await db.ConfiguracoesTributarias.AsNoTracking().Where(c => c.EmpresaId == tenant.EmpresaId)
             .Select(c => c.Regime).SingleOrDefaultAsync(cancellationToken);
-        return Ok(new AmbienteFiscalResponse(SefazAmbientes.Nome(ambiente), SeriePadrao: serie, Regime: regime));
+        var data = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(-3)).DateTime);
+        return Ok(new AmbienteFiscalResponse(SefazAmbientes.Nome(ambiente), SeriePadrao: serie, Regime: regime,
+            RtcSimplesDisponivel: NfeGerador.RtcSimplesDisponivel(regime, ambiente, data),
+            RtcSimplesObrigatoria: NfeGerador.RtcSimplesObrigatoria(regime, data)));
     }
 
     [HttpPut]

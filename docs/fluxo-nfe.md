@@ -37,9 +37,21 @@ O fluxo atende **NF-e modelo 55 de revenda normal por emitentes do RS**. Aceita 
 
 O CFOP é calculado no backend a partir da UF do endereço fiscal efetivo, da condição de ICMS do destinatário e do regime do emitente. A revenda estadual usa 5.102. A interestadual usa 6.102 para contribuinte, isento ou emitente MEI e 6.108 para destinatário não contribuinte em revenda por emitente do Simples Nacional (CRT 1). Para consumidor final pessoa física não contribuinte de outra UF, a retirada presencial imediata no estabelecimento do RS pode ser indicada na revisão e usa 5.102.
 
-Substituição tributária, IPI, operações com exterior, regimes com grupos IBS/CBS, outras finalidades fiscais, NFC-e e contingência exigem implementação adicional. Não há inutilização de numeração ou cancelamento extemporâneo. Validar o schema não substitui a autorização da SEFAZ nem a revisão do enquadramento tributário.
+Substituição tributária, IPI, operações com exterior, regime regular do IBS/CBS, Imposto Seletivo, outras finalidades fiscais, NFC-e e contingência exigem implementação adicional. Não há inutilização de numeração ou cancelamento extemporâneo. Validar o schema não substitui a autorização da SEFAZ nem a revisão do enquadramento tributário.
 
 Os testes automatizados usam certificados sintéticos e transporte SEFAZ simulado. Nenhuma nota real foi emitida durante a implementação. Para operar, publique o backend e o frontend atualizados, aplique as migrações e configure os dados reais da empresa, o certificado e a numeração.
+
+## IBS e CBS na revenda do Simples Nacional
+
+Para a revenda com tributação integral pelo Simples Nacional (CRT 1, recolhimento no DAS), salve as alíquotas efetivas de IBS e CBS em **Configurações > Certificado e Tributações**. Preencha as duas alíquotas de acordo com a apuração atual da empresa, inclusive zero quando aplicável. Os testes em homologação estão disponíveis desde 7 de dezembro de 2026.
+
+Em **Revisar NF-e > Dados fiscais dos itens**, confirme a classificação 000001 de cada produto quando aplicável à operação. O emissor informa a atividade de revenda 01 e o CST 000. Ele calcula IBS/CBS do Simples sobre o valor de cada item após o rateio de descontos, frete e outras despesas e soma os valores arredondados no XML. Os valores do Simples integram o grupo `gTribSN` e a cobrança continua no valor da venda.
+
+Para esse fluxo, a emissão em produção aceita o preenchimento a partir de janeiro de 2027 e exige a classificação em todos os itens a partir de 1º de março de 2027. O MEI (CRT 4) segue a orientação de emitir sem o grupo `IBSCBS`. O suporte à revenda abrange o código 000001 do Informe Técnico 2025.002 v1.71. Operações com enquadramento diferente e optantes pelo regime regular exigem tratamento fiscal próprio.
+
+- [Notas Técnicas 2025.002 e 2026.005 e pacote de schemas oficiais](https://dfe-portal.svrs.rs.gov.br/Nfe/Documentos).
+- [Tabela oficial de classificação tributária (CST e cClassTrib)](https://dfe-portal.svrs.rs.gov.br/CFF/ClassificacaoTributaria).
+- [Cronograma oficial da Receita Federal](https://www.gov.br/receitafederal/pt-br/acesso-a-informacao/acoes-e-programas/reforma-tributaria-do-consumo/orientacoes-da-reforma-tributaria/cronograma).
 
 ## Referências oficiais
 

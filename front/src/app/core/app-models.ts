@@ -477,7 +477,7 @@ export interface EmitirNfePayload {
   solicitacaoId: string; clienteId: number; ambiente: number; serie: number; natureza: string; modelo: string;
   cfop?: string; retiradaNoEstabelecimento?: boolean;
   desconto: number; frete: number; despesas: number; observacoes: string;
-  itens: Array<{ produtoId: number; quantidade: number; precoUnitario: number; descontoPercentual: number; origem: string; ncm: string; unidade: string }>;
+  itens: Array<{ produtoId: number; quantidade: number; precoUnitario: number; descontoPercentual: number; origem: string; ncm: string; unidade: string; cClassTrib?: string }>;
   pagamentos: Array<{ forma: string; valor: number }>;
   confirmacoesPix?: string[];
 }

@@ -1,5 +1,5 @@
 export type FiscalEnvironment = 'homologacao' | 'producao';
-export interface FiscalEnvironmentSettings { environment: FiscalEnvironment; emissaoDisponivel: boolean; seriePadrao?: number; regime?: string | null }
+export interface FiscalEnvironmentSettings { environment: FiscalEnvironment; emissaoDisponivel: boolean; seriePadrao?: number; regime?: string | null; rtcSimplesDisponivel?: boolean; rtcSimplesObrigatoria?: boolean }
 
 export interface FiscalCertificateStatus {
   nomeArquivo: string;
@@ -14,4 +14,6 @@ export interface FiscalTaxSettings {
   icmsRate: number | null;
   pisRate: number | null;
   cofinsRate: number | null;
+  aliquotaEfetivaIbsSimples?: number | null;
+  aliquotaEfetivaCbsSimples?: number | null;
 }

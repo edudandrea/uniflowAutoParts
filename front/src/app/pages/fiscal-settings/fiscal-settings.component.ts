@@ -164,7 +164,8 @@ export class FiscalSettingsComponent {
     if (!['1', '2', '3', '4'].includes(this.tax.regime) || !codes.includes(this.tax.icmsCode) || !/^(0[1-9]|49|5[0-6]|6[0-7]|7[0-5]|98|99)$/.test(this.tax.pisCode) || !/^(0[1-9]|49|5[0-6]|6[0-7]|7[0-5]|98|99)$/.test(this.tax.cofinsCode)) {
       this.taxMessage.set('Selecione o regime e informe os códigos fiscais válidos, conforme orientação do contador.'); return;
     }
-    if ([this.tax.icmsRate, this.tax.pisRate, this.tax.cofinsRate].some(rate => rate !== null && (!Number.isFinite(rate) || rate < 0 || rate > 100))) {
+    const rates = [this.tax.icmsRate, this.tax.pisRate, this.tax.cofinsRate, this.tax.aliquotaEfetivaIbsSimples, this.tax.aliquotaEfetivaCbsSimples];
+    if (rates.some(rate => rate != null && (!Number.isFinite(rate) || rate < 0 || rate > 100))) {
       this.taxMessage.set('As alíquotas devem estar entre 0 e 100%.'); return;
     }
     this.taxBusy.set(true);

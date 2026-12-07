@@ -3,6 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Security.Cryptography.Xml;
 using System.Xml;
 using System.Xml.Linq;
+using back.Contracts;
 using back.Models;
 using back.Services;
 
@@ -169,4 +170,74 @@ standardTax.Regime = "4";
 VerificarOperacao(ClassificarVenda(fiscalCustomer, standardTax, autoRequest), "6102", "2");
 fiscalCustomer.CadastroEndereco.CodigoIbgeMunicipio = "4314902";
 Reject(() => ClassificarVenda(fiscalCustomer, standardTax, autoRequest), "Aceitou código IBGE de outra UF.");
+var itemLegado = NfeFixtures.Request().Itens.Single();
+var serializadoLegado = System.Text.Json.JsonSerializer.Serialize(new
+{
+    itemLegado.ProdutoId, itemLegado.Quantidade, itemLegado.PrecoUnitario,
+    itemLegado.DescontoPercentual, itemLegado.Origem, itemLegado.Ncm, itemLegado.Unidade
+});
+Check(System.Text.Json.JsonSerializer.Serialize(itemLegado) == serializadoLegado, "O hash de tentativas anteriores deve permanecer recuperável.");
+Check(System.Text.Json.JsonSerializer.Serialize(itemLegado with { CClassTrib = "000001" }).Contains("\"CClassTrib\":\"000001\""),
+    "A classificação informada deve compor o hash de novas tentativas.");
+
+var rtcTax = NfeFixtures.Tax();
+rtcTax.AliquotaEfetivaIbsSimples = 0.125m;
+rtcTax.AliquotaEfetivaCbsSimples = 1.25m;
+var rtcProducts = new Dictionary<int, CadastroItens> { [1] = NfeFixtures.Produto(), [2] = NfeFixtures.Produto(2) };
+var rtcRequest = NfeFixtures.Request() with
+{
+    Itens = [new(1, 2, 20, 10, CClassTrib: "000001"), new(2, 1, 30, 0, CClassTrib: "000001")],
+    Desconto = 6,
+    Frete = 3,
+    Despesas = 1,
+    ModalidadeFrete = 0,
+    Pagamentos = [new("Pix", 64)]
+};
+NotaFiscal CriarRtc(EmitirNfeRequest request, ConfiguracaoTributaria tax, DateTimeOffset instante, int ambiente = 1)
+{
+    var config = NfeFixtures.Config();
+    config.Ambiente = ambiente;
+    return NfeGerador.Criar(NfeFixtures.Empresa(), config, tax, NfeFixtures.Cliente(),
+        rtcProducts, request with { Ambiente = ambiente }, 8, 1, emissionCertificate, new FiscalTestClock(instante));
+}
+
+var primeiroDiaObrigatorio = new DateTimeOffset(2027, 3, 1, 3, 0, 0, TimeSpan.Zero);
+var rtcNote = CriarRtc(rtcRequest, rtcTax, primeiroDiaObrigatorio);
+var rtcXml = XDocument.Parse(rtcNote.XmlEnvioNfe);
+var rtcImpostos = rtcXml.Descendants(ns + "IBSCBS").ToArray();
+Check(rtcImpostos.Length == 2 && rtcImpostos.All(ibscbs =>
+    (string?)ibscbs.Element(ns + "CST") == "000" && (string?)ibscbs.Element(ns + "cClassTrib") == "000001" &&
+    ibscbs.Element(ns + "gTribSN") is not null && ibscbs.Element(ns + "gIBSCBS") is null),
+    "Os itens devem usar CST 000 e o grupo do Simples Nacional.");
+Check(rtcXml.Descendants(ns + "cAtivSN").Select(x => x.Value).SequenceEqual(["01", "01"]), "Código de atividade de revenda incorreto.");
+Check(!rtcXml.Descendants(ns + "PIS").Any() && !rtcXml.Descendants(ns + "COFINS").Any(), "A venda em 2027 não destaca PIS e COFINS.");
+Check(rtcXml.Descendants(ns + "vItem").Select(x => x.Value).SequenceEqual(["34.92", "29.08"]), "Os valores dos itens devem refletir o rateio da venda.");
+var rtcTotais = rtcXml.Descendants(ns + "IBSCBSTot").Single().Element(ns + "gTribSN")!;
+Check((string?)rtcTotais.Element(ns + "vIBSSN") == "0.08" && (string?)rtcTotais.Element(ns + "vCBSSN") == "0.80",
+    "Total do IBS e da CBS deve somar os valores arredondados por item, já com descontos e encargos.");
+Check(rtcNote.Valor == 64 && rtcXml.Descendants(ns + "vNFTot").Single().Value == "64.00" &&
+    rtcXml.Descendants(ns + "vPag").Single().Value == "64.00", "IBS/CBS do Simples não devem ser cobrados de novo no total da venda.");
+
+Reject(() => CriarRtc(NfeFixtures.Request(), rtcTax, primeiroDiaObrigatorio), "Aceitou revenda do Simples sem classificação obrigatória.");
+Reject(() => CriarRtc(rtcRequest with { Itens = [rtcRequest.Itens[0] with { CClassTrib = "000002" }, rtcRequest.Itens[1]] }, rtcTax, primeiroDiaObrigatorio),
+    "Aceitou um código oficial que se aplica à exploração de via em uma revenda de mercadoria.");
+Reject(() => CriarRtc(rtcRequest, NfeFixtures.Tax(), primeiroDiaObrigatorio), "Aceitou destaque sem alíquotas efetivas cadastradas.");
+Check(!XDocument.Parse(CriarRtc(NfeFixtures.Request(), rtcTax, primeiroDiaObrigatorio.AddSeconds(-1)).XmlEnvioNfe)
+    .Descendants(ns + "IBSCBS").Any(), "A obrigatoriedade deve acompanhar a data local da emissão.");
+var mei = NfeFixtures.Tax();
+mei.Regime = "4";
+mei.IcmsCode = "102";
+Check(!XDocument.Parse(CriarRtc(NfeFixtures.Request(), mei, primeiroDiaObrigatorio).XmlEnvioNfe)
+    .Descendants(ns + "IBSCBS").Any(), "MEI não deve informar IBSCBS.");
+var ensaio = new DateTimeOffset(2026, 12, 7, 15, 0, 0, TimeSpan.Zero);
+Reject(() => CriarRtc(rtcRequest, rtcTax, ensaio), "Aceitou grupos futuros em produção de 2026.");
+var rtcHomolog = XDocument.Parse(CriarRtc(rtcRequest, rtcTax, ensaio, 2).XmlEnvioNfe);
+Check(rtcHomolog.Descendants(ns + "IBSCBS").Count() == 2 && rtcHomolog.Descendants(ns + "PIS").Count() == 2,
+    "A homologação deve permitir testar o leiaute do Simples em 2026 sem remover PIS e COFINS vigentes.");
+
 Console.WriteLine($"Fiscal checks: {checks} passed. Nenhuma chamada externa realizada.");
+
+sealed class FiscalTestClock(DateTimeOffset instante) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => instante;
+}

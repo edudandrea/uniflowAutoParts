@@ -1,6 +1,9 @@
+using System.Text.Json.Serialization;
+
 namespace back.Contracts;
 
-public sealed record EmitirNfeItemRequest(int ProdutoId, decimal Quantidade, decimal PrecoUnitario, decimal DescontoPercentual, string? Origem = null, string? Ncm = null, string? Unidade = null);
+public sealed record EmitirNfeItemRequest(int ProdutoId, decimal Quantidade, decimal PrecoUnitario, decimal DescontoPercentual, string? Origem = null, string? Ncm = null, string? Unidade = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CClassTrib = null);
 public sealed record EmitirNfePagamentoRequest(string Forma, decimal Valor);
 public sealed record EmitirNfeRequest(Guid SolicitacaoId, long ClienteId, int Ambiente, int Serie, string Natureza,
     string? Cfop, string Modelo, decimal Desconto, decimal Frete, decimal Despesas, string? Observacoes,

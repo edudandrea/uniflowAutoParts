@@ -104,6 +104,7 @@
 .review-detail-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 10px; }
 .review-detail-main, .review-detail-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .fiscal-item-fields { display: grid; grid-template-columns: 1.4fr 1.2fr .8fr; gap: 8px; margin-top: 10px; &:first-child { margin-top: 0; } > strong { grid-column: 1 / -1; font-size: .76rem; color: var(--muted-strong); } }
+.rtc-classification { grid-column: 1 / -1; }
 .destination-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 
 .review-fiscal-data > summary, .review-inline-options > summary {

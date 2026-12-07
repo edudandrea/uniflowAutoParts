@@ -17,8 +17,8 @@ import { SalesComponent } from './sales.component';
   const customer = { id: 7, nomeRazaoSocial: 'Cliente cadastrado', cpfCnpj: '11111111000111', ativo: true, relacionamento: 1 };
   const draftKey = sessionStub().storageKey('venda:rascunho');
 
-  function catalog(products = [product], fiscalEnvironment: 'homologacao' | 'producao' = 'homologacao') {
-    http.expectOne(`${environment.apiUrl}/fiscal/ambiente`).flush({ environment: fiscalEnvironment, emissaoDisponivel: true, regime: '1' });
+  function catalog(products = [product], fiscalEnvironment: 'homologacao' | 'producao' = 'homologacao', rtc = false) {
+    http.expectOne(`${environment.apiUrl}/fiscal/ambiente`).flush({ environment: fiscalEnvironment, emissaoDisponivel: true, regime: '1', rtcSimplesDisponivel: rtc, rtcSimplesObrigatoria: rtc });
     http.expectOne(req => req.url === `${environment.apiUrl}/clientes`).flush([customer]);
     http.expectOne(req => req.url === `${environment.apiUrl}/produtos`).flush({ produtos: products, total: products.length });
     http.expectOne(`${environment.apiUrl}/formas-pagamento`).flush([{ tipo: 'pix', ativa: true }]);
@@ -72,8 +72,8 @@ import { SalesComponent } from './sales.component';
 
   const destination = { inscricaoEstadual: '2243658790', indicadorIe: 1, consumidorFinal: false, logradouro: 'Rua de teste', numero: '10', complemento: '', bairro: 'Centro', municipio: 'Porto Alegre', codigoMunicipio: '4314902', uf: 'RS', cep: '90000000' };
   const authorized = { id: 37, numero: '2', serie: '1', chaveAcesso: '43' + '1'.repeat(42), ambiente: 1, situacao: 'Autorizada', codigo: '100', motivo: 'Autorizado o uso da NF-e', protocolo: '143260000000001', podeReenviar: false };
-  async function prepareEmission(address = destination) {
-    fixture.destroy(); fixture = TestBed.createComponent(SalesComponent); element = fixture.nativeElement; fixture.detectChanges(); catalog([product], 'producao');
+  async function prepareEmission(address = destination, rtc = false) {
+    fixture.destroy(); fixture = TestBed.createComponent(SalesComponent); element = fixture.nativeElement; fixture.detectChanges(); catalog([product], 'producao', rtc);
     await input('[aria-label="Buscar cliente"]', 'Cliente');
     element.querySelector<HTMLButtonElement>('.customer-panel .search-results button')!.click(); fixture.detectChanges();
     await addProduct(); element.querySelector<HTMLButtonElement>('.full-payment')!.click(); fixture.detectChanges();
@@ -96,6 +96,23 @@ import { SalesComponent } from './sales.component';
     expect(request.request.body).not.toHaveProperty('cfop');
     expect(element.querySelector('.cfop-value')?.textContent).toContain('5102');
     request.flush(authorized); fixture.detectChanges();
+  });
+
+  it('requires the RTC classification and sends it on the invoice item', async () => {
+    await prepareEmission(destination, true);
+    element.querySelector<HTMLButtonElement>('.invoice-button')!.click();
+    http.expectNone(`${environment.apiUrl}/notas-fiscais/emitir`);
+    expect(element.querySelector<HTMLDetailsElement>('#review-tax')!.open).toBe(true);
+
+    const classification = element.querySelector<HTMLSelectElement>('.rtc-classification select')!;
+    classification.value = '000001';
+    classification.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    element.querySelector<HTMLButtonElement>('.invoice-button')!.click();
+
+    const emission = http.expectOne(`${environment.apiUrl}/notas-fiscais/emitir`);
+    expect(emission.request.body.itens[0].cClassTrib).toBe('000001');
+    emission.flush(authorized);
   });
 
   it('shows the interstate CFOP for the registered non-contributor and updates it when the fiscal UF changes', async () => {
@@ -322,6 +339,29 @@ import { SalesComponent } from './sales.component';
     expect(element.querySelector('.review-environment')!.textContent).not.toContain('Homologação');
     expect(element.querySelector('.review-environment')!.textContent).toContain('Produção');
   });
+  it('finds and adds a catalog item by its ID', async () => {
+    fixture.destroy();
+    fixture = TestBed.createComponent(SalesComponent);
+    element = fixture.nativeElement;
+    fixture.detectChanges();
+    const partialMatches = Array.from({ length: 8 }, (_, index) => ({
+      ...product, id: 100 + index, sku: 1700 + index, descricao: `Produto ${index}`,
+    }));
+    catalog([...partialMatches, product]);
+
+    await input('[aria-label="Buscar produto"]', ' 17 ');
+    const results = element.querySelectorAll<HTMLButtonElement>('.product-results button');
+    expect(results.length).toBe(8);
+    const result = results[0];
+    expect(result.textContent).toContain(product.descricao);
+    expect(result.textContent).toContain('ID 17');
+
+    result.click();
+    fixture.detectChanges();
+
+    expect(element.querySelector('.items-panel tbody')!.textContent).toContain(product.descricao);
+  });
+
   it('adds catalog products, adjusts quantity and reconciles the payment', async () => {
     await addProduct();
     element.querySelector<HTMLButtonElement>('[aria-label="Aumentar quantidade de Filtro de óleo"]')!.click();

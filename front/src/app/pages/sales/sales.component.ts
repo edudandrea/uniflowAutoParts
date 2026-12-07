@@ -11,7 +11,7 @@ import { AppIconComponent } from '../../shared/app-icon/app-icon.component';
 import { CompanyLogoComponent } from '../../shared/company-logo/company-logo.component';
 import { FiscalEnvironment } from '../../core/fiscal-certificate.service';
 
-interface SaleItem { produto: Produto; quantidade: number; preco: number; desconto: number; precoEditado?: boolean; origem?: string; ncm?: string; unidade?: string }
+interface SaleItem { produto: Produto; quantidade: number; preco: number; desconto: number; precoEditado?: boolean; origem?: string; ncm?: string; unidade?: string; cClassTrib?: string }
 interface Payment { id: string; forma: string; valor: number; pixPendente?: PixConfirmation; pixConfirmado?: boolean }
 const UF_NFE_EMITENTE = 'RS';
 const UFS_BRASIL = new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
@@ -47,6 +47,8 @@ export class SalesComponent {
   protected readonly fiscalEnvironment = signal<FiscalEnvironment | null>(null);
   protected readonly environmentError = signal('');
   protected readonly fiscalRegime = signal<string | null>(null);
+  protected readonly rtcSimplesDisponivel = signal(false);
+  protected readonly rtcSimplesObrigatoria = signal(false);
 
   protected readonly emissionBusy = signal(false);
   protected readonly emissionAttempted = signal(false);
@@ -119,6 +121,13 @@ export class SalesComponent {
     if (!this.emissionPayload && this.destinationError()) { this.notify('Atualize os dados do cadastro antes de emitir: ' + this.destinationError(), 'info', true); return; }
     if (!this.destination && !this.emissionPayload) { this.notify('Carregue e revise o endereço fiscal do destinatário antes de emitir.', 'info', true); return; }
     if (!this.emissionPayload && this.legacyCfopWarning()) { this.notify(this.legacyCfopWarning(), 'info', true); return; }
+    if (!this.emissionPayload && this.rtcSimplesDisponivel() &&
+        (this.rtcSimplesObrigatoria() || this.itens().some(i => i.cClassTrib)) && this.itens().some(i => !i.cClassTrib)) {
+      this.notify('Confira a classificação do IBS e da CBS em Dados fiscais dos itens.', 'info', true);
+      const details = this.reviewDialog()?.nativeElement.querySelector<HTMLDetailsElement>('#review-tax');
+      if (details) { details.open = true; details.focus(); }
+      return;
+    }
     if (!this.fiscalEnvironment()) { this.notify('Carregue o ambiente fiscal antes de emitir.', 'info', true); return; }
     try {
       this.emissionPayload ??= {
@@ -128,7 +137,7 @@ export class SalesComponent {
         retiradaNoEstabelecimento: this.localPickup() || undefined,
         desconto: this.desconto || 0, frete: this.frete || 0, despesas: this.despesas || 0, observacoes: this.observacoes,
         itens: this.itens().map(i => ({ produtoId: i.produto.id, quantidade: i.quantidade, precoUnitario: i.preco, descontoPercentual: i.desconto,
-          origem: i.origem ?? i.produto.origemMercadoria ?? '', ncm: i.ncm ?? (i.produto.ncm ? String(i.produto.ncm).padStart(8, '0') : ''), unidade: i.unidade ?? i.produto.unidadeComercial ?? 'UN' })),
+          origem: i.origem ?? i.produto.origemMercadoria ?? '', ncm: i.ncm ?? (i.produto.ncm ? String(i.produto.ncm).padStart(8, '0') : ''), unidade: i.unidade ?? i.produto.unidadeComercial ?? 'UN', cClassTrib: this.rtcSimplesDisponivel() && i.cClassTrib ? i.cClassTrib : undefined })),
         destinatario: this.destination ?? undefined, csosn: this.csosn || undefined,
         pagamentos: this.pagamentos().map(p => ({ forma: p.forma, valor: p.valor })),
         confirmacoesPix: this.pagamentos().filter(p => p.pixConfirmado).map(p => p.id),
@@ -203,7 +212,7 @@ export class SalesComponent {
       },
     });
   }
-  protected updateFiscalItem(id: number, field: 'origem' | 'ncm' | 'unidade', value: string): void {
+  protected updateFiscalItem(id: number, field: 'origem' | 'ncm' | 'unidade' | 'cClassTrib', value: string): void {
     if (this.emissionAttempted()) return;
     this.itens.update(items => items.map(i => i.produto.id === id ? { ...i, [field]: value } : i));
   }
@@ -242,7 +251,19 @@ export class SalesComponent {
   });
   protected readonly productResults = computed(() => {
     const term = this.productSearch().trim().toLocaleLowerCase('pt-BR');
-    return term ? this.produtos().filter(p => `${p.descricao} ${p.sku} ${p.codintern} ${p.codfabricante}`.toLocaleLowerCase('pt-BR').includes(term)).slice(0, 8) : [];
+    if (!term) return [];
+
+    const exactCodes: Produto[] = [];
+    const partialMatches: Produto[] = [];
+    for (const product of this.produtos()) {
+      const { id, descricao, sku, codintern, codfabricante } = product;
+      if ([sku, id, codintern, codfabricante].some(code => code != null && String(code) === term)) {
+        exactCodes.push(product);
+      } else if (`${descricao} ${sku} ${codintern} ${codfabricante}`.toLocaleLowerCase('pt-BR').includes(term)) {
+        partialMatches.push(product);
+      }
+    }
+    return [...exactCodes, ...partialMatches].slice(0, 8);
   });
   protected tipo = 'Venda';
   protected vendedor = '';
@@ -292,6 +313,8 @@ export class SalesComponent {
         this.serie ||= this.seriePadrao;
         this.fiscalEnvironment.set(settings.environment);
         this.fiscalRegime.set(settings.regime ?? null);
+        this.rtcSimplesDisponivel.set(settings.rtcSimplesDisponivel ?? false);
+        this.rtcSimplesObrigatoria.set(settings.rtcSimplesObrigatoria ?? false);
         this.environmentError.set('');
       },
       error: () => { this.fiscalEnvironment.set(null); this.environmentError.set('Não foi possível carregar o ambiente fiscal da empresa.'); },

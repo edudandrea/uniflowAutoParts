@@ -80,6 +80,8 @@ namespace back.Data
                 entity.Property(e => e.IcmsRate).HasPrecision(7, 4);
                 entity.Property(e => e.PisRate).HasPrecision(7, 4);
                 entity.Property(e => e.CofinsRate).HasPrecision(7, 4);
+                entity.Property(e => e.AliquotaEfetivaIbsSimples).HasPrecision(7, 4);
+                entity.Property(e => e.AliquotaEfetivaCbsSimples).HasPrecision(7, 4);
                 entity.HasOne<Empresas>().WithMany().HasForeignKey(e => e.EmpresaId).OnDelete(DeleteBehavior.Restrict);
             });
 

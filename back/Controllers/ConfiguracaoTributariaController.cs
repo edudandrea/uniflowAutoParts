@@ -38,11 +38,13 @@ public sealed class ConfiguracaoTributariaController(AppDbContext db, TenantCont
         settings.IcmsRate = request.IcmsRate;
         settings.PisRate = request.PisRate;
         settings.CofinsRate = request.CofinsRate;
+        settings.AliquotaEfetivaIbsSimples = request.Regime == "1" ? request.AliquotaEfetivaIbsSimples : null;
+        settings.AliquotaEfetivaCbsSimples = request.Regime == "1" ? request.AliquotaEfetivaCbsSimples : null;
         await db.SaveChangesAsync(cancellationToken);
         return Ok(ToResponse(settings));
     }
 
     private static ConfiguracaoTributariaRequest ToResponse(ConfiguracaoTributaria settings) => new(
         settings.Regime, settings.IcmsCode, settings.PisCode, settings.CofinsCode,
-        settings.IcmsRate, settings.PisRate, settings.CofinsRate);
+        settings.IcmsRate, settings.PisRate, settings.CofinsRate, settings.AliquotaEfetivaIbsSimples, settings.AliquotaEfetivaCbsSimples);
 }

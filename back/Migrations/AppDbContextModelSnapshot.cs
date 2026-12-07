@@ -550,6 +550,14 @@ namespace UniflowAutoParts.Api.Migrations
                     b.Property<int>("EmpresaId")
                         .HasColumnType("integer");
 
+                    b.Property<decimal?>("AliquotaEfetivaCbsSimples")
+                        .HasPrecision(7, 4)
+                        .HasColumnType("numeric(7,4)");
+
+                    b.Property<decimal?>("AliquotaEfetivaIbsSimples")
+                        .HasPrecision(7, 4)
+                        .HasColumnType("numeric(7,4)");
+
                     b.Property<string>("CofinsCode")
                         .IsRequired()
                         .HasMaxLength(2)
