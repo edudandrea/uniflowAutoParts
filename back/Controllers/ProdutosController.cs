@@ -39,7 +39,9 @@ public class ProdutosController(AppDbContext db) : ControllerBase
             query = query.Where(produto =>
                 produto.Descricao.ToLower().Contains(buscaLower) ||
                 produto.SKU.ToString().Contains(buscaNormalizada) ||
-                produto.Codfabricante.ToString().Contains(buscaNormalizada));
+                (produto.Codfabricante != 0
+                    ? produto.Codfabricante.ToString().Contains(buscaNormalizada)
+                    : produto.CodigoProdutoXml != null && produto.CodigoProdutoXml.ToLower().Contains(buscaLower)));
         }
 
         var total = await query.CountAsync();
@@ -72,7 +74,8 @@ public class ProdutosController(AppDbContext db) : ControllerBase
                 produto.AliquotaIcms,
                 produto.AliquotaMva,
                 produto.ImpostosFabricante,
-                produto.Ativo, produto.UnidadeComercial))
+                produto.Ativo, produto.UnidadeComercial,
+                produto.Codfabricante != 0 ? produto.Codfabricante.ToString() : produto.CodigoProdutoXml))
             .ToListAsync();
 
         return Ok(new ProdutoListaResponse(
@@ -440,7 +443,8 @@ public class ProdutosController(AppDbContext db) : ControllerBase
             produto.AliquotaIcms,
             produto.AliquotaMva,
             produto.ImpostosFabricante,
-            produto.Ativo, produto.UnidadeComercial);
+            produto.Ativo, produto.UnidadeComercial,
+            produto.Codfabricante != 0 ? produto.Codfabricante.ToString(CultureInfo.InvariantCulture) : produto.CodigoProdutoXml);
     }
 
     private static string? TextoOuNull(string? value)

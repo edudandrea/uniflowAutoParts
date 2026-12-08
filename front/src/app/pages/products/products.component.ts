@@ -320,7 +320,7 @@ export class ProductsComponent {
   private toCatalogProduct(produto: Produto): CatalogProduct {
     return {
       codigo: String(produto.sku),
-      codigoFabricante: String(produto.codfabricante),
+      codigoFabricante: produto.codigoFabricante || (produto.codfabricante ? String(produto.codfabricante) : '—'),
       descricao: produto.descricao,
       marcaId: produto.marcaId,
       marca: produto.marca,

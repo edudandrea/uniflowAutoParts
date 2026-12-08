@@ -178,7 +178,8 @@ describe('InventoryComponent API integration', () => {
     expect(element.querySelector('[role="dialog"]')?.textContent).toContain('Conferência concluída.');
   });
 
-  it('opens the saved conference when the XML was already imported', async () => {
+  it('asks about the catalog update for a duplicate conflict and leaves it untouched on cancellation', async () => {
+    vi.mocked(TestBed.inject(AlertService).confirm).mockResolvedValueOnce(false);
     request().flush([product]); fixture.detectChanges();
     clickButton('Importar XML NF-e');
     const file = new File(['<xml/>'], 'nota.xml', { type: 'text/xml' });
@@ -189,10 +190,13 @@ describe('InventoryComponent API integration', () => {
     clickButton('Importar e conferir');
     http.expectOne(req => req.url.endsWith('/estoque/importar-nfe')).flush({ message: 'Já importada', entradaCompraId: 7 },
       { status: 409, statusText: 'Conflict' });
-    http.expectOne(req => req.url === `${entriesUrl}/7`).flush(nota); fixture.detectChanges();
-    request().flush([product]); fixture.detectChanges();
+    http.expectOne(req => req.url === `${entriesUrl}/7`).flush(nota);
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(TestBed.inject(AlertService).confirm).toHaveBeenCalledWith(expect.any(String), 'Este XML já foi importado');
+    http.expectNone(req => req.method === 'PUT');
+    http.expectNone(req => req.url.endsWith('/estoque'));
     expect(element.querySelector('[role="dialog"]')?.textContent).toContain('Conferir itens da NF-e');
-    expect(element.querySelector('[role="dialog"]')?.textContent).toContain('Peca da NF-e');
+    expect(element.querySelector('[role="dialog"]')?.textContent).toContain('A atualização do cadastro foi cancelada');
   });
 
   it('creates missing products for an older note and fills the association list without losing received quantities', async () => {
@@ -235,8 +239,11 @@ describe('InventoryComponent API integration', () => {
     expect(element.querySelector('[role="dialog"]')?.textContent).not.toContain('Cadastrar produtos pendentes');
   });
 
-  it('reopens a repeated XML successfully and refreshes its stock without showing an object as an error', async () => {
-    request().flush([product]); fixture.detectChanges();
+  it('updates only the product catalog after confirmation of a repeated XML', async () => {
+    const confirm = vi.mocked(TestBed.inject(AlertService).confirm);
+    let aceitar!: (value: boolean) => void;
+    confirm.mockReturnValueOnce(new Promise(resolve => { aceitar = resolve; }));
+    request().flush([{ ...product, fabricante: '' }]); fixture.detectChanges();
     clickButton('Importar XML NF-e');
     const file = new File(['<xml/>'], 'nota.xml', { type: 'text/xml' });
     Object.defineProperty(file, 'text', { value: async () => '<NFe><infNFe><ide><mod>55</mod></ide><det><prod/></det></infNFe></NFe>' });
@@ -244,11 +251,18 @@ describe('InventoryComponent API integration', () => {
     Object.defineProperty(input, 'files', { value: [file] });
     input.dispatchEvent(new Event('change')); await fixture.whenStable(); fixture.detectChanges();
     clickButton('Importar e conferir');
-    http.expectOne(req => req.url.endsWith('/estoque/importar-nfe')).flush({ ...nota, jaImportada: true });
-    request().flush([{ ...product, estoque: 2 }]); fixture.detectChanges();
-    expect(element.querySelector('[role="dialog"]')?.textContent).toContain('sem duplicar a entrada');
-    expect(element.textContent).not.toContain('[object Object]');
-    expect(element.querySelector('.metric-card strong')?.textContent).toBe('2');
+    http.expectOne(req => req.url.endsWith('/estoque/importar-nfe')).flush({ ...nota, status: 'Conferida', jaImportada: true });
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('saldo de estoque'), 'Este XML já foi importado');
+    http.expectNone(req => req.method === 'PUT');
+    aceitar(true);
+    await fixture.whenStable();
+    http.expectOne(req => req.url === `${entriesUrl}/7/cadastro-produtos` &&
+      req.method === 'PUT' && req.params.get('tenantId') === '1').flush({ produtosAtualizados: 1 });
+    request().flush([{ ...product, fabricante: '00AB-012' }]); fixture.detectChanges();
+    http.expectNone(req => req.url.endsWith('/conferencia') || req.url.endsWith('/produtos'));
+    expect(element.querySelector('[role="dialog"]')?.textContent).toContain('O saldo foi preservado');
+    expect(element.querySelector('.manufacturer-code')?.textContent).toContain('00AB-012');
+    expect(element.querySelector('.metric-card strong')?.textContent).toBe('3');
   });
 
   it.each([{ message: 'Esta nota já foi importada.' }, { detail: 'Falha na validação da nota.' }])(

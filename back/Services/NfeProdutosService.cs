@@ -86,6 +86,7 @@ public sealed class NfeProdutosService(AppDbContext db)
                     produto = new CadastroItens
                     {
                         EmpresaId = empresaId, SKU = sku, Codintern = sku,
+                        CodigoProdutoXml = ReferenciaXml(item),
                         Descricao = descricao.Length > 0 ? descricao : $"Produto NF-e {item.CodigoFornecedor}",
                         Categoria = categoria, Marca = marca, NCM = ncm, CEST = Inteiro(item.Cest),
                         Ean = ean, Custo = (double)item.CustoUnitario, UnidadeComercial = item.UnidadeComercial.Length > 0 ? item.UnidadeComercial : "UN",
@@ -99,6 +100,29 @@ public sealed class NfeProdutosService(AppDbContext db)
             item.Produto = produto;
         }
     }
+
+    public async Task<int> PreencherCodigosXmlAsync(EntradaCompra entrada, CancellationToken cancellationToken)
+    {
+        var candidatos = entrada.Itens.OrderBy(item => item.NumeroItem)
+            .Select(item => new { item.ProdutoId, Codigo = ReferenciaXml(item) })
+            .Where(item => item.ProdutoId.HasValue && item.Codigo != null)
+            .GroupBy(item => item.ProdutoId!.Value)
+            .ToDictionary(grupo => grupo.Key, grupo => grupo.First().Codigo);
+        var ids = candidatos.Keys.ToArray();
+        var produtos = await db.CadastroItens
+            .Where(p => p.EmpresaId == entrada.TenantId && ids.Contains(p.Id) &&
+                p.Codfabricante == 0 && p.CodigoProdutoXml == null)
+            .ToListAsync(cancellationToken);
+
+        foreach (var produto in produtos)
+            produto.CodigoProdutoXml = candidatos[produto.Id];
+
+        return produtos.Count;
+    }
+
+    private static string? ReferenciaXml(EntradaCompraItem item) =>
+        string.IsNullOrWhiteSpace(item.CodigoFornecedor) || item.CodigoFornecedor == "00"
+            ? null : item.CodigoFornecedor;
 
     private static string Origem(string? xml)
     {

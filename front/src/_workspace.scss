@@ -305,20 +305,20 @@
 
   .stock-table {
     --table-cell-block: 3px;
-    min-width: 956px;
+    min-width: 1150px;
     table-layout: fixed;
 
     :is(th, td) { padding-inline: 6px; }
     td { height: 35px; overflow-wrap: break-word; }
-    :is(.stock-cell-label, .stock-product small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .selection-cell { width: 34px; padding-inline: 0; }
-    .stock-code-column { width: 50px; }
-    .stock-brand-column { width: 82px; }
-    .stock-category-column { width: 91px; }
-    .stock-location-column { width: 84px; }
-    .stock-quantity-column { width: 55px; }
+    .stock-code-column { width: 54px; }
+    .manufacturer-code-column { width: 132px; }
+    .stock-brand-column { width: clamp(88px, 8%, 136px); }
+    .stock-category-column { width: clamp(98px, 8%, 136px); }
+    .stock-location-column { width: clamp(90px, 8%, 136px); }
+    .stock-quantity-column { width: 58px; }
     .stock-price-column { width: 100px; }
-    .stock-status-column { width: 98px; }
+    .stock-status-column { width: 106px; }
     .stock-action-column { width: 45px; }
   }
 }

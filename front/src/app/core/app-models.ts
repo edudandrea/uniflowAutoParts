@@ -338,6 +338,7 @@ export interface Produto {
   sku: number;
   codintern: number;
   codfabricante: number;
+  codigoFabricante?: string | null;
   descricao: string;
   categoriaId: number;
   categoria: string;

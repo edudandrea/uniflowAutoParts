@@ -126,17 +126,8 @@ public class EstoqueImportacaoController(AppDbContext db) : ControllerBase
             Texto(participante, "CNPJ") != cnpj)
             return BadRequest("O CNPJ da empresa deve corresponder ao destinatário da compra ou ao emitente da NF-e própria de entrada.");
 
-        var jaImportada = await db.EntradasCompra.AsNoTracking().Where(entrada =>
-            entrada.TenantId == tenantId &&
-            entrada.ChaveNfe == chaveNfe).Select(entrada => (long?)entrada.Id).FirstOrDefaultAsync();
-
-        if (jaImportada.HasValue)
-        {
-            var existente = await CadastrarProdutosPendentes(jaImportada.Value, tenantId);
-            if (existente.Result is OkObjectResult { Value: ImportarNfeResponse resposta })
-                return Ok(resposta with { JaImportada = true });
-            return existente;
-        }
+        var jaImportada = await BuscarImportadaAsync(tenantId, chaveNfe);
+        if (jaImportada is not null) return Ok(jaImportada);
 
         var total = Filho(Filho(infNfe, "total"), "ICMSTot");
         List<EntradaCompraItem> itens;
@@ -173,9 +164,35 @@ public class EstoqueImportacaoController(AppDbContext db) : ControllerBase
         await new NfeEstoqueService(db).SincronizarAsync(entrada);
         // Uma unica gravacao usa a transacao implicita do EF, compativel com
         // EnableRetryOnFailure, e salva fornecedor, produtos, nota, itens e saldos atomicamente.
-        if (!await SalvarAlteracoesAsync()) return Conflict("Outra operacao atualizou o cadastro. Importe a nota novamente.");
+        if (!await SalvarAlteracoesAsync())
+        {
+            jaImportada = await BuscarImportadaAsync(tenantId, chaveNfe);
+            if (jaImportada is not null) return Ok(jaImportada);
+            return Conflict("Outra operacao atualizou o cadastro. Importe a nota novamente.");
+        }
 
         return Created($"/api/estoque/entradas/{entrada.Id}", ToResponse(entrada, fornecedor));
+    }
+
+    private async Task<ImportarNfeResponse?> BuscarImportadaAsync(long tenantId, string chaveNfe)
+    {
+        var entrada = await db.EntradasCompra.AsNoTracking().Include(e => e.Fornecedor).Include(e => e.Itens)
+            .SingleOrDefaultAsync(e => e.TenantId == tenantId && e.ChaveNfe == chaveNfe, HttpContext.RequestAborted);
+        return entrada is null ? null : ToResponse(entrada, entrada.Fornecedor) with { JaImportada = true };
+    }
+
+    [HttpPut("entradas/{id:long}/cadastro-produtos")]
+    public async Task<ActionResult> AtualizarCadastroProdutos(long id, [FromQuery] long tenantId,
+        CancellationToken cancellationToken)
+    {
+        if (tenantId <= 0) return BadRequest("TenantId e obrigatorio.");
+        var entrada = await db.EntradasCompra.AsNoTracking().Include(e => e.Itens)
+            .SingleOrDefaultAsync(e => e.Id == id && e.TenantId == tenantId, cancellationToken);
+        if (entrada is null) return NotFound();
+
+        var atualizados = await new NfeProdutosService(db).PreencherCodigosXmlAsync(entrada, cancellationToken);
+        if (!await SalvarAlteracoesAsync()) return Conflict("O cadastro foi atualizado por outra operação. Tente novamente.");
+        return Ok(new { ProdutosAtualizados = atualizados });
     }
 
     [HttpPost("entradas/{id:long}/produtos")]

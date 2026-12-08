@@ -37,7 +37,7 @@ public class EstoqueController(AppDbContext db) : ControllerBase
                 (decimal?)saldo.Quantidade ?? 0,
                 produto.EstoqueMinimo,
                 produto.Preco,
-                produto.Codfabricante == 0 ? "" : produto.Codfabricante.ToString(),
+                produto.Codfabricante != 0 ? produto.Codfabricante.ToString() : produto.CodigoProdutoXml ?? "",
                 produto.NCM == 0 ? "" : produto.NCM.ToString(),
                 produto.Custo,
                 produto.MargemPreco))

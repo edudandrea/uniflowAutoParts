@@ -23,7 +23,7 @@ public record ProdutoResponse(
     decimal AliquotaIcms,
     decimal AliquotaMva,
     string ImpostosFabricante,
-    bool Ativo, string UnidadeComercial = "UN");
+    bool Ativo, string UnidadeComercial = "UN", string? CodigoFabricante = null);
 
 public record ProdutoListaResponse(
     int Pagina,

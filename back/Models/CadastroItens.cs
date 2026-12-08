@@ -12,6 +12,7 @@ namespace back.Models
         public int SKU { get; set; }
         public int Codintern { get; set; }
         public int Codfabricante { get; set; }
+        public string? CodigoProdutoXml { get; set; }
         public string Descricao { get; set; } = string.Empty;
         public long CategoriaId { get; set; }
         public Categoria? Categoria { get; set; }

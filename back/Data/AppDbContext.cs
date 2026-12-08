@@ -265,6 +265,7 @@ namespace back.Data
                 entity.Property(e => e.MargemPreco).HasPrecision(9, 4);
                 entity.Property(e => e.UnidadeComercial).HasDefaultValue("UN");
                 entity.Property(e => e.Ean).HasMaxLength(14);
+                entity.Property(e => e.CodigoProdutoXml).HasMaxLength(80).IsConcurrencyToken();
                 entity.Property(e => e.AliquotaIcms).HasPrecision(9, 4);
                 entity.Property(e => e.AliquotaMva).HasPrecision(9, 4);
                 entity.Property(e => e.ImpostosFabricante).HasMaxLength(80);

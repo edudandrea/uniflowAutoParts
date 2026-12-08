@@ -399,12 +399,19 @@ import { SalesComponent } from './sales.component';
   });
 
   it('finds a product by its manufacturer code and adds it to the sale', async () => {
-    await input('[aria-label="Buscar produto"]', '984');
+    fixture.destroy();
+    fixture = TestBed.createComponent(SalesComponent);
+    element = fixture.nativeElement;
+    fixture.detectChanges();
+    const imported = { ...product, codfabricante: 0, codigoFabricante: '00AB-012' };
+    catalog([imported]);
+
+    await input('[aria-label="Buscar produto"]', 'ab-01');
     expect(element.querySelectorAll('.product-results button')).toHaveLength(1);
 
-    await input('[aria-label="Buscar produto"]', '98452');
+    await input('[aria-label="Buscar produto"]', '00ab-012');
     const result = element.querySelector<HTMLButtonElement>('.product-results button')!;
-    expect(result.textContent).toContain('Código do fabricante 98452');
+    expect(result.textContent).toContain('Código do fabricante 00AB-012');
     result.click();
     fixture.detectChanges();
 

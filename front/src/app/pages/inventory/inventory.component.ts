@@ -4,7 +4,7 @@ import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angula
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { concatMap } from 'rxjs';
+import { catchError, concatMap, from, map, of, throwError } from 'rxjs';
 
 import { EntradaCompraResumo, EstoqueProduto, ImportarNfeResponse } from '../../core/app-models';
 import { ApiService } from '../../core/api.service';
@@ -337,26 +337,47 @@ export class InventoryComponent implements OnInit {
     this.importMessage.set('');
     this.importedNfe.set(null);
 
-    this.api.importarXmlNfeCompra(this.tenantId, file).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (result) => {
-        this.importedNfe.set(result);
-        this.importMessage.set(result.jaImportada
-          ? 'Esta NF-e já estava importada. Os saldos foram conferidos sem duplicar a entrada.'
-          : 'NF-e importada. As quantidades dos produtos associados foram lançadas no estoque. Confira os itens recebidos.');
+    this.api.importarXmlNfeCompra(this.tenantId, file).pipe(
+      catchError(error => error.status === 409 && error.error?.entradaCompraId
+        ? this.api.obterEntradaCompra(this.tenantId, error.error.entradaCompraId).pipe(
+          map(nota => ({ ...nota, jaImportada: true })),
+        )
+        : throwError(() => error)),
+      concatMap(nota => nota.jaImportada ? this.confirmarAtualizacaoCadastro(nota) : of({ nota, atualizados: null })),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: ({ nota, atualizados }) => {
+        this.importedNfe.set(nota);
         this.importingNfe.set(false);
-        this.carregarEstoque();
-        if (this.activeTab() === 'conferences') this.carregarEntradas();
+        if (!nota.jaImportada) {
+          this.importMessage.set('NF-e importada. As quantidades dos produtos associados foram lançadas no estoque. Confira os itens recebidos.');
+          this.carregarEstoque();
+          if (this.activeTab() === 'conferences') this.carregarEntradas();
+        } else if (atualizados === null) {
+          this.importMessage.set('Este XML já foi importado. A atualização do cadastro foi cancelada.');
+        } else {
+          this.importMessage.set(atualizados > 0
+            ? `Códigos preenchidos em ${atualizados} produto(s). O saldo foi preservado.`
+            : 'Nenhum código a preencher nos produtos vinculados. O saldo foi preservado.');
+          if (atualizados > 0) this.carregarEstoque();
+        }
       },
       error: (error) => {
         this.importingNfe.set(false);
-        if (error.status === 409 && error.error?.entradaCompraId) {
-          this.carregarEstoque();
-          this.conferirEntrada(error.error.entradaCompraId);
-          return;
-        }
-        this.conferenceError.set(this.mensagemErro(error, 'Não foi possível importar o XML da NF-e.'));
+        this.conferenceError.set(this.mensagemErro(error, 'Não foi possível processar o XML da NF-e. Tente novamente.'));
       },
     });
+  }
+
+  private confirmarAtualizacaoCadastro(nota: ImportarNfeResponse) {
+    return from(this.alerts.confirm(
+      'Deseja preencher os códigos que faltam nos produtos vinculados usando as referências do XML? O saldo de estoque será preservado.',
+      'Este XML já foi importado',
+    )).pipe(concatMap(confirmado => confirmado
+      ? this.api.atualizarCadastroProdutosNfe(this.tenantId, nota.entradaCompraId).pipe(
+        map(resultado => ({ nota, atualizados: resultado.produtosAtualizados })),
+      )
+      : of({ nota, atualizados: null })));
   }
 
   protected selecionarProduto(codigo: string): void {

@@ -65,8 +65,9 @@ internal static class NfeProductChecks
             Check(await db.CadastroItens.CountAsync() == 2, "Cadastro automatico criou produtos extras.");
             Check(produto.Descricao == "Filtro de oleo" && produto.NCM == 84212300 && produto.CEST == 100200 && produto.Custo == 12.5,
                 "Cadastro automatico perdeu descricao, NCM, CEST ou custo.");
-            Check(produto.SKU > 10 && produto.Ativo && produto.Preco == 0 && produto.Codfabricante == 0,
-                "SKU invalido ou codigo do fornecedor/preco de compra confundido com fabricante/preco de venda.");
+            Check(produto.SKU > 10 && produto.Ativo && produto.Preco == 0 && produto.Codfabricante == 0 &&
+                produto.CodigoProdutoXml == "ABC-001",
+                "Cadastro novo perdeu a referencia do XML ou sobrescreveu SKU, codigo manual ou preco de venda.");
             Check(produto.Categoria!.Nome == "Importados de NF-e" && produto.Marca!.Nome == "Não informada",
                 "Categoria e marca de revisao nao foram criadas.");
             var existente = await db.CadastroItens.SingleAsync(p => p.Id == 10);
@@ -82,7 +83,7 @@ internal static class NfeProductChecks
                 "Estoque substituiu o preco de venda cadastrado pelo custo da nota.");
         }
 
-        // Movimentos anteriores permanecem; reimportacao e conferencia alteram somente os da nota.
+        // A conferencia pode corrigir os movimentos da nota. Uma nova tentativa de importacao apenas consulta.
         await using (var db = new AppDbContext(options, Tenant(1)))
         {
             db.Estoques.Add(new Estoque { EmpresaId = 1, ItemId = filtroId!.Value, UsuarioId = 1,
@@ -173,13 +174,66 @@ internal static class NfeProductChecks
         Check(duplicada.Result is OkObjectResult { Value: ImportarNfeResponse { JaImportada: true } }, "Reimportacao nao reabriu nota existente.");
         await using (var db = new AppDbContext(options, Tenant(1)))
         {
-            Check((await db.EntradaCompraItens.SingleAsync(i => i.EntradaCompraId == antigaId)).ProdutoId > 0,
-                "Reimportacao nao recuperou associacao de nota antiga.");
+            Check((await db.EntradaCompraItens.SingleAsync(i => i.EntradaCompraId == antigaId)).ProdutoId is null,
+                "Reimportacao alterou o vinculo de item pendente.");
+        }
+        var xmlRepetido = Nota(9, "12345678000195",
+            Item(1, "00AB-012", "Produto vendido sem codigo", "87089990"),
+            Item(2, "REFERENCIA-XML", "Peca existente", "87089990"));
+        var reparo = Created(await Import(xmlRepetido));
+        var reparoProdutoId = reparo.Itens.First().ProdutoId!.Value;
+        long versaoOriginal;
+        await using (var db = new AppDbContext(options, Tenant(1)))
+        {
+            // Simula cadastro de versao anterior e saldo com uma venda ja registrada.
+            var produto = await db.CadastroItens.SingleAsync(p => p.Id == reparoProdutoId);
+            produto.CodigoProdutoXml = null;
+            produto.Preco = 89;
+            (await db.CadastroItens.SingleAsync(p => p.Id == 10)).Codfabricante = 7654;
+            var movimento = await db.Estoques.SingleAsync(m => m.ItemId == reparoProdutoId);
+            movimento.CustoUnitario = 44;
+            db.Estoques.Add(new Estoque { EmpresaId = 1, ItemId = reparoProdutoId, UsuarioId = 1,
+                Tipo = "Saida", Quantidade = 2, Documento = "Venda registrada" });
+            await db.SaveChangesAsync();
+            versaoOriginal = await db.EntradasCompra.Where(e => e.Id == reparo.EntradaCompraId)
+                .Select(e => e.VersaoEstoque).SingleAsync();
+        }
+        Check((await Import(xmlRepetido)).Result is OkObjectResult { Value: ImportarNfeResponse { JaImportada: true } },
+            "Reimportacao nao sinalizou a nota como duplicada.");
+        await using (var db = new AppDbContext(options, Tenant(1)))
+        {
+            var produto = await db.CadastroItens.SingleAsync(p => p.Id == reparoProdutoId);
+            Check(produto.CodigoProdutoXml is null, "Reimportacao alterou o cadastro antes da confirmacao.");
+            var controller = new EstoqueImportacaoController(db);
+            Check(await controller.AtualizarCadastroProdutos(reparo.EntradaCompraId, 1, default) is OkObjectResult,
+                "Atualizacao cadastral confirmou com erro.");
+            Check(await controller.AtualizarCadastroProdutos(reparo.EntradaCompraId, 1, default) is OkObjectResult,
+                "Repetir a atualizacao cadastral confirmou com erro.");
+            db.ChangeTracker.Clear();
+            var movimentos = await db.Estoques.Where(m => m.ItemId == reparoProdutoId).OrderBy(m => m.Id).ToListAsync();
+            var entrada = await db.EntradasCompra.Include(e => e.Itens).SingleAsync(e => e.Id == reparo.EntradaCompraId);
+            Check(movimentos.Count == 2 && movimentos[0].CustoUnitario == 44 && movimentos[0].Quantidade == 2 &&
+                movimentos[1].Documento == "Venda registrada" && movimentos[1].Quantidade == 2,
+                "A reimportacao ou atualizacao cadastral alterou os movimentos.");
+            Check(entrada.VersaoEstoque == versaoOriginal && entrada.Itens.All(i => i.QuantidadeRecebida == 2),
+                "Atualizacao cadastral alterou a conferencia.");
+            produto = await db.CadastroItens.SingleAsync(p => p.Id == reparoProdutoId);
+            var cadastrado = await db.CadastroItens.SingleAsync(p => p.Id == 10);
+            Check(produto.CodigoProdutoXml == "00AB-012" && produto.Preco == 89 &&
+                cadastrado.Codfabricante == 7654 && cadastrado.CodigoProdutoXml is null,
+                "Atualizacao perdeu o codigo alfanumerico ou sobrescreveu dados cadastrados.");
+            var estoque = (IReadOnlyCollection<EstoqueResponse>)((OkObjectResult)(await new EstoqueController(db).Listar(1, default)).Result!).Value!;
+            Check(estoque.Single(p => p.Id == reparoProdutoId) is { Fabricante: "00AB-012", Estoque: 0 },
+                "Estoque nao exibiu o codigo ou alterou o saldo do produto vendido.");
+            var busca = (ProdutoListaResponse)((OkObjectResult)(await new ProdutosController(db).Listar(1, busca: "ab-01")).Result!).Value!;
+            Check(busca.Produtos.Single().CodigoFabricante == "00AB-012", "Catalogo nao encontrou o codigo corrigido.");
         }
         await using (var db = new AppDbContext(options, Tenant(2)))
         {
             Check((await new EstoqueImportacaoController(db).CadastrarProdutosPendentes(antigaId, 2)).Result is NotFoundResult,
                 "Cadastro pendente acessou nota de outra empresa.");
+            Check(await new EstoqueImportacaoController(db).AtualizarCadastroProdutos(reparo.EntradaCompraId, 2, default) is NotFoundResult,
+                "Atualizacao cadastral acessou nota de outra empresa.");
         }
         await using (var db = new AppDbContext(await NfeTestDatabase.CreateAsync(1), Tenant(1)))
         {

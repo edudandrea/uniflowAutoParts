@@ -263,10 +263,11 @@ export class SalesComponent {
     const exactCodes: Produto[] = [];
     const partialMatches: Produto[] = [];
     for (const product of this.produtos()) {
-      const { id, descricao, sku, codintern, codfabricante } = product;
-      if ([sku, id, codintern, codfabricante].some(code => code != null && String(code) === term)) {
+      const { id, descricao, sku, codintern, codigoFabricante, codfabricante } = product;
+      const fabricante = codigoFabricante || codfabricante || '';
+      if ([sku, id, codintern, fabricante].some(code => code != null && String(code).toLocaleLowerCase('pt-BR') === term)) {
         exactCodes.push(product);
-      } else if (`${descricao} ${sku} ${codintern} ${codfabricante}`.toLocaleLowerCase('pt-BR').includes(term)) {
+      } else if (`${descricao} ${sku} ${codintern} ${fabricante}`.toLocaleLowerCase('pt-BR').includes(term)) {
         partialMatches.push(product);
       }
     }

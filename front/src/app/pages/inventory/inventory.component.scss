@@ -166,7 +166,8 @@ th { white-space: nowrap; color: var(--ink-soft); background: var(--table-headin
 .stock-table th { height: 32px; font-size: .72rem; }
 .stock-table tbody tr { cursor: pointer; }
 .stock-table tbody tr:hover, .stock-table tbody tr.selected { background: var(--surface-hover); }
-.stock-table :is(th, td):nth-child(n + 8), .stock-code, .manufacturer-code { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stock-table :is(th, td):nth-child(n + 8), .stock-code { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.stock-table td.manufacturer-code { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .stock-quantity-column { text-align: center; }
 .stock-code { font-weight: 700; }
 .stock-product { display: flex; align-items: center; gap: 7px; }

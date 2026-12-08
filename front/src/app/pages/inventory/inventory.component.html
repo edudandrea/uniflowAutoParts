@@ -161,9 +161,9 @@
                     (change)="marcarTodosVisiveis($any($event.target).checked)" />
                 </label>
               </th>
-              <th class="stock-code-column" scope="col">Código</th>
-              <th scope="col">Código do fabricante</th>
               <th scope="col">Produto</th>
+              <th class="stock-code-column" scope="col">Código</th>
+              <th class="manufacturer-code-column" scope="col">Código do fabricante</th>
               <th class="stock-brand-column" scope="col">Marca</th>
               <th class="stock-category-column" scope="col">Categoria</th>
               <th class="stock-location-column" scope="col">Localização</th>
@@ -185,8 +185,6 @@
                       (change)="marcarProduto(product.codigo, $any($event.target).checked)" />
                   </label>
                 </td>
-                <td class="stock-code">{{ product.codigo }}</td>
-                <td class="manufacturer-code">{{ product.fabricante || '—' }}</td>
                 <td>
                   <div class="stock-product">
                     <span class="thumb">
@@ -199,6 +197,8 @@
                     <strong>{{ product.descricao }}</strong>
                   </div>
                 </td>
+                <td class="stock-code">{{ product.codigo }}</td>
+                <td class="manufacturer-code">{{ product.fabricante || '—' }}</td>
                 <td class="stock-cell-label" [title]="product.marca">{{ product.marca }}</td>
                 <td class="stock-cell-label" [title]="product.categoria">{{ product.categoria }}</td>
                 <td class="stock-cell-label" [title]="product.localizacao || 'Não informada'">{{ product.localizacao || 'Não informada' }}</td>

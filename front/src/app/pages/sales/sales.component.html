@@ -53,8 +53,8 @@
                 <span>
                   <strong>{{ p.descricao }}</strong>
                   <small>SKU {{ p.sku }} · ID {{ p.id }} · {{ p.marca }}</small>
-                  @if (p.codfabricante) {
-                    <small>Código do fabricante {{ p.codfabricante }}</small>
+                  @if (p.codigoFabricante || p.codfabricante; as codigo) {
+                    <small>Código do fabricante {{ codigo }}</small>
                   }
                 </span>
                 <strong>{{ currency(productPrice(p)) }}</strong>
