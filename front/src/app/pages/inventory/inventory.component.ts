@@ -41,7 +41,7 @@ interface XmlPrecheck {
   selector: 'app-inventory',
   imports: [FormsModule, AppIconComponent],
   templateUrl: './inventory.component.html',
-  styleUrls: ['./inventory.component.scss', './inventory-pricing.scss'],
+  styleUrls: ['./inventory.component.scss', './inventory-pricing.scss', './inventory-nfe.scss'],
 })
 export class InventoryComponent implements OnInit {
   private readonly api = inject(ApiService);

@@ -420,7 +420,6 @@
           @if (importedNfe(); as nfe) {
             <div class="import-section-heading">
               <h3>Dados da nota</h3>
-              <span>NF-e {{ nfe.numeroNfe }}/{{ nfe.serie }}</span>
             </div>
             <section class="nfe-summary">
               <article>
@@ -441,7 +440,6 @@
               <article>
                 <span>Total</span>
                 <strong>{{ formatCurrency(nfe.valorTotal) }}</strong>
-                <small>{{ nfe.totalItens }} itens</small>
               </article>
             </section>
 
@@ -462,57 +460,46 @@
 
             <div class="import-section-heading">
               <h3>Conferência dos itens</h3>
-              <span>{{ nfe.totalItens }} itens na nota</span>
+              <span>{{ nfe.totalItens }} {{ nfe.totalItens === 1 ? 'item' : 'itens' }} na nota</span>
             </div>
-            <div class="nfe-items-table" tabindex="0" role="region" aria-label="Itens da NF-e — role horizontalmente para ver todas as colunas">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th>Código fornecedor</th>
-                    <th>Descrição XML</th>
-                    <th>NCM</th>
-                    <th>CFOP</th>
-                    <th>Qtd. NF</th>
-                    <th>Recebido</th>
-                    <th class="amount" scope="col">Custo</th>
-                    <th>Situação</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (item of nfe.itens; track item.numeroItem) {
-                    <tr>
-                      <td>{{ item.numeroItem }}</td>
-                      <td>{{ item.codigoFornecedor }}</td>
-                      <td>{{ item.descricaoXml }}</td>
-                      <td>{{ item.ncm || '-' }}</td>
-                      <td>{{ item.cfop || '-' }}</td>
-                      <td>{{ item.quantidadeComercial }} {{ item.unidadeComercial }}</td>
-                      <td><input class="received-quantity" type="number" min="0" step="0.0001"
-                        [attr.aria-label]="'Quantidade recebida do item ' + item.numeroItem"
-                        [disabled]="savingConference() || nfe.status === 'Conferida'" [ngModel]="item.quantidadeRecebida"
-                        (ngModelChange)="alterarItem(item.numeroItem, 'quantidadeRecebida', $event)" /> {{ item.unidadeComercial }}</td>
-                      <td class="amount">{{ formatCurrency(item.custoUnitario) }}</td>
-                      <td>
-                        <select [attr.aria-label]="'Produto do item ' + item.numeroItem" [ngModel]="item.produtoId"
-                          [disabled]="loading() || !!loadError() || savingConference() || nfe.status === 'Conferida'"
-                          (ngModelChange)="alterarItem(item.numeroItem, 'produtoId', $event)">
-                          <option [ngValue]="null">Associar produto</option>
-                          @for (produto of products(); track produto.id) {
-                            <option [ngValue]="produto.id">{{ produto.codigo }} — {{ produto.descricao }}</option>
-                          }
-                        </select>
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
+            <ul class="nfe-items" role="list" aria-label="Itens da NF-e">
+              @for (item of nfe.itens; track item.numeroItem) {
+                <li>
+                  <div class="nfe-item-description">
+                    <small>Item {{ item.numeroItem }} · Código do fornecedor {{ item.codigoFornecedor || '—' }}</small>
+                    <strong>{{ item.descricaoXml }}</strong>
+                    <small>NCM {{ item.ncm || '—' }} · CFOP {{ item.cfop || '—' }}</small>
+                  </div>
+                  <dl class="nfe-item-values">
+                    <div><dt>Qtd. NF</dt><dd>{{ item.quantidadeComercial }} {{ item.unidadeComercial }}</dd></div>
+                    <div><dt>Custo</dt><dd>{{ formatCurrency(item.custoUnitario) }}</dd></div>
+                  </dl>
+                  <label>
+                    <span>Recebido@if (item.unidadeComercial) { ({{ item.unidadeComercial }}) }</span>
+                    <input class="received-quantity" type="number" min="0" step="0.0001"
+                      [attr.aria-label]="'Quantidade recebida do item ' + item.numeroItem"
+                      [disabled]="savingConference() || nfe.status === 'Conferida'" [ngModel]="item.quantidadeRecebida"
+                      (ngModelChange)="alterarItem(item.numeroItem, 'quantidadeRecebida', $event)" />
+                  </label>
+                  <label>
+                    <span>Produto associado</span>
+                    <select [attr.aria-label]="'Produto do item ' + item.numeroItem" [ngModel]="item.produtoId"
+                      [disabled]="loading() || !!loadError() || savingConference() || nfe.status === 'Conferida'"
+                      (ngModelChange)="alterarItem(item.numeroItem, 'produtoId', $event)">
+                      <option [ngValue]="null">Associar produto</option>
+                      @for (produto of products(); track produto.id) {
+                        <option [ngValue]="produto.id">{{ produto.codigo }} — {{ produto.descricao }}</option>
+                      }
+                    </select>
+                  </label>
+                </li>
+              }
+            </ul>
             <footer class="conference-actions">
               @if (nfe.status === 'Conferida') {
                 <p role="status">Conferência concluída.</p>
               } @else {
-                <p>As quantidades dos produtos associados entram no estoque ao importar. Ajuste o recebido e salve para atualizar o saldo. Concluir bloqueia novas alterações.</p>
+                <p>A importação lança os itens associados no estoque. Salvar atualiza o saldo. Concluir bloqueia a edição.</p>
                 @if (loadError()) { <p role="alert">{{ loadError() }} <button type="button" (click)="carregarEstoque()">Carregar produtos</button></p> }
                 <button class="secondary-action" type="button" [disabled]="savingConference()" (click)="salvarConferencia(false)">Salvar conferência</button>
                 @if (nfe.produtosPendentes > 0) {
