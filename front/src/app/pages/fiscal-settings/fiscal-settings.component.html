@@ -70,10 +70,17 @@
       </div>
       @if (tax.regime === '1') {
         <h3>IBS e CBS no Simples Nacional</h3>
+        <label><input type="checkbox" name="optanteRegimeRegularIbsCbs" [(ngModel)]="tax.optanteRegimeRegularIbsCbs" /> Opção pelo regime regular de IBS e CBS, com efeitos a partir de 2027</label>
         <p class="tax-help">Informe as alíquotas efetivas da revenda de mercadorias recolhidas no Simples Nacional, conforme a apuração da empresa.</p>
         <div class="tax-grid">
           <label>Alíquota efetiva do IBS (%)<input type="number" name="aliquotaEfetivaIbsSimples" [(ngModel)]="tax.aliquotaEfetivaIbsSimples" min="0" max="100" step="0.0001" /></label>
           <label>Alíquota efetiva da CBS (%)<input type="number" name="aliquotaEfetivaCbsSimples" [(ngModel)]="tax.aliquotaEfetivaCbsSimples" min="0" max="100" step="0.0001" /></label>
+        </div>
+      }
+      @if (tax.regime === '3' || (tax.regime === '1' && tax.optanteRegimeRegularIbsCbs)) {
+        <h3>Regime regular de IBS e CBS</h3>
+        <div class="tax-grid">
+          <label>Alíquota vigente da CBS a partir de 2027 (%)<input type="number" name="aliquotaCbsRegular" [(ngModel)]="tax.aliquotaCbsRegular" min="0.0001" max="100" step="0.0001" /></label>
         </div>
       }
       </fieldset>

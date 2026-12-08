@@ -40,11 +40,14 @@ public sealed class ConfiguracaoTributariaController(AppDbContext db, TenantCont
         settings.CofinsRate = request.CofinsRate;
         settings.AliquotaEfetivaIbsSimples = request.Regime == "1" ? request.AliquotaEfetivaIbsSimples : null;
         settings.AliquotaEfetivaCbsSimples = request.Regime == "1" ? request.AliquotaEfetivaCbsSimples : null;
+        settings.OptanteRegimeRegularIbsCbs = request.Regime == "1" && request.OptanteRegimeRegularIbsCbs;
+        settings.AliquotaCbsRegular = request.Regime == "3" || settings.OptanteRegimeRegularIbsCbs ? request.AliquotaCbsRegular : null;
         await db.SaveChangesAsync(cancellationToken);
         return Ok(ToResponse(settings));
     }
 
     private static ConfiguracaoTributariaRequest ToResponse(ConfiguracaoTributaria settings) => new(
         settings.Regime, settings.IcmsCode, settings.PisCode, settings.CofinsCode,
-        settings.IcmsRate, settings.PisRate, settings.CofinsRate, settings.AliquotaEfetivaIbsSimples, settings.AliquotaEfetivaCbsSimples);
+        settings.IcmsRate, settings.PisRate, settings.CofinsRate, settings.AliquotaEfetivaIbsSimples, settings.AliquotaEfetivaCbsSimples,
+        settings.OptanteRegimeRegularIbsCbs, settings.AliquotaCbsRegular);
 }

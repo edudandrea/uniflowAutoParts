@@ -22,6 +22,8 @@ public static class NfeGerador
 
     public static bool RtcSimplesObrigatoria(string? regime, DateOnly data) =>
         regime == "1" && data >= ObrigatoriedadeRtcSimples;
+    public static bool RtcRegular(ConfiguracaoTributaria? tax, DateOnly data) =>
+        tax?.Regime == "3" || tax is { Regime: "1", OptanteRegimeRegularIbsCbs: true } && data >= InicioRtcSimples;
     public static string Digitos(string? text) => new((text ?? "").Where(char.IsAsciiDigit).ToArray());
     public static decimal Moeda(decimal value) => decimal.Round(value, 2, MidpointRounding.AwayFromZero);
     private static XElement E(string name, object? value) => new(Ns + name, value);
@@ -77,7 +79,8 @@ public static class NfeGerador
         TimeProvider? relogio = null)
     {
         ValidarEmitente(empresa, config);
-        var icmsCode = request.Csosn ?? tax.IcmsCode;
+        var icmsNormal = tax.Regime == "3";
+        var icmsCode = icmsNormal ? tax.IcmsCode : request.Csosn ?? tax.IcmsCode;
         if (request.Destinatario is { } d)
             cliente = new Cliente { Id = cliente.Id, TenantId = cliente.TenantId, Ativo = cliente.Ativo, NomeRazaoSocial = cliente.NomeRazaoSocial,
                 CpfCnpj = cliente.CpfCnpj, Relacionamento = cliente.Relacionamento, IndicadorIe = (IndicadorIe)d.IndicadorIe, ConsumidorFinal = d.ConsumidorFinal, InscricaoEstadual = d.InscricaoEstadual,
@@ -86,13 +89,24 @@ public static class NfeGerador
         Exigir(request.SolicitacaoId != Guid.Empty && request.Serie is >= 0 and <= 889 && numero is > 0 and <= 999999999, "Informe solicitacao, serie e numeracao validas para NF-e.");
         Exigir(config.Ambiente == request.Ambiente && config.Ambiente is 1 or 2, "O ambiente da empresa mudou. Recarregue a venda antes de emitir.");
         Exigir(Texto(request.Natureza, 1, 60), "Informe a natureza da operação de venda.");
-        Exigir(tax.Regime is "1" or "4", "A emissao automatica atual atende o Simples Nacional e MEI. Outros regimes exigem grupos tributarios adicionais, incluindo IBS/CBS.");
-        Exigir(new[] { "101", "102", "103", "300", "400" }.Contains(icmsCode), "O CSOSN selecionado exige parametrizacao de ST ou tributacao adicional. Configure o codigo aplicavel a esta venda antes de emitir.");
+        Exigir(tax.Regime is "1" or "3" or "4", "Este fluxo atende revenda do Simples Nacional, regime normal e MEI.");
+        Exigir(icmsNormal ? icmsCode == "00" && string.IsNullOrEmpty(request.Csosn) : icmsCode is "101" or "102" or "103" or "300" or "400",
+            icmsNormal ? "A revenda no regime normal exige ICMS integral (CST 00) cadastrado na tributação da empresa." :
+            "O CSOSN selecionado exige parametrização de ST ou tributação adicional.");
         Exigir(tax.Regime != "4" || icmsCode is "102" or "300" or "400",
             "Para a revenda por MEI, selecione um CSOSN aplicável à operação (102, 300 ou 400).");
         var emissao = (relogio ?? TimeProvider.System).GetUtcNow().ToOffset(TimeSpan.FromHours(-3));
         var dataEmissao = DateOnly.FromDateTime(emissao.DateTime);
         var informarPisCofins = dataEmissao < InicioRtcSimples;
+        var rtcRegular = RtcRegular(tax, dataEmissao);
+        var somarRtc = rtcRegular && !informarPisCofins;
+        if (rtcRegular)
+        {
+            Exigir(dataEmissao.Year is >= 2026 and <= 2028, "Atualize as regras de transição do IBS para o ano desta emissão.");
+            if (somarRtc)
+                Exigir(tax.AliquotaCbsRegular is > 0 and <= 100 && decimal.Round(tax.AliquotaCbsRegular.Value, 4) == tax.AliquotaCbsRegular,
+                    "Configure a alíquota vigente da CBS do regime regular na tributação da empresa.");
+        }
         Exigir(tax.IcmsRate is >= 0 and <= 100, "Defina a alíquota de ICMS (inclusive zero) na tributação da empresa.");
         if (informarPisCofins)
             Exigir(tax.PisRate is >= 0 and <= 100 && tax.CofinsRate is >= 0 and <= 100,
@@ -118,6 +132,7 @@ public static class NfeGerador
                 request.IndicadorPresenca == 1 && request.ModalidadeFrete == 9 && request.Frete == 0,
                 "A retirada no estabelecimento para cliente de outra UF exige venda presencial, sem transporte, a consumidor final pessoa física não contribuinte.");
         var interestadual = ufDiferente && !request.RetiradaNoEstabelecimento;
+        Exigir(!icmsNormal || !interestadual, "A revenda no regime normal com ICMS CST 00 atende operações internas no RS. A operação interestadual exige parametrização própria de ICMS.");
         Exigir(!interestadual || !naoContribuinte || cliente.ConsumidorFinal,
             "Para venda interestadual a cliente não contribuinte do ICMS, confirme a condição de consumidor final nos dados fiscais.");
         // A NT 2024.001 concentra a revenda interestadual do MEI no CFOP 6102.
@@ -125,10 +140,10 @@ public static class NfeGerador
         Exigir(string.IsNullOrEmpty(request.Cfop) || request.Cfop == cfop,
             "O CFOP informado pela versão anterior diverge da revenda padrão. Revise a operação antes de emitir.");
         Exigir(request.Itens is { Count: > 0 and <= 990 } && request.Itens.Select(i => i.ProdutoId).Distinct().Count() == request.Itens.Count, "Informe de 1 a 990 produtos, sem repeticoes.");
-        var informarRtc = RtcSimplesObrigatoria(tax.Regime, dataEmissao) || request.Itens.Any(i => !string.IsNullOrWhiteSpace(i.CClassTrib));
+        var informarRtc = rtcRegular || RtcSimplesObrigatoria(tax.Regime, dataEmissao) || request.Itens.Any(i => !string.IsNullOrWhiteSpace(i.CClassTrib));
         var aliquotaIbs = tax.AliquotaEfetivaIbsSimples.GetValueOrDefault();
         var aliquotaCbs = tax.AliquotaEfetivaCbsSimples.GetValueOrDefault();
-        if (informarRtc)
+        if (informarRtc && !rtcRegular)
         {
             Exigir(RtcSimplesDisponivel(tax.Regime, config.Ambiente, dataEmissao),
                 "O preenchimento de IBS/CBS do Simples Nacional não se aplica ao regime ou à data desta emissão.");
@@ -147,7 +162,7 @@ public static class NfeGerador
             Exigir(item.Quantidade > 0 && item.Quantidade < 100000000000m && item.PrecoUnitario < 100000000000m && decimal.Round(item.Quantidade, 4) == item.Quantidade && item.PrecoUnitario > 0 && decimal.Round(item.PrecoUnitario, 10) == item.PrecoUnitario && item.DescontoPercentual is >= 0 and <= 100, "Informe quantidades, precos e descontos validos.");
             if (informarRtc)
                 Exigir(item.CClassTrib == ClassificacaoRevendaTributada,
-                    $"Produto {p!.Descricao}: confirme a classificação de IBS/CBS nos dados fiscais. Este fluxo atende à revenda com tributação integral pelo Simples Nacional (000001).");
+                    $"Produto {p!.Descricao}: confirme a classificação de IBS/CBS para revenda com tributação integral (000001).");
             Exigir(p!.AliquotaIpi == 0, $"Produto {p.Descricao}: configure CST/enquadramento de IPI antes de emitir operacao com IPI.");
             Exigir(Regex.IsMatch(item.Origem ?? p.OrigemMercadoria, "^[0-8]$"), $"Informe a origem fiscal do produto {p.Descricao} na revisao da venda.");
             Exigir(Regex.IsMatch(item.Ncm ?? p.NCM.ToString("D8"), @"^\d{8}$") && (item.Ncm ?? p.NCM.ToString("D8")) != "00000000", $"Cadastre o NCM de oito digitos do produto {p.Descricao}.");
@@ -160,13 +175,15 @@ public static class NfeGerador
         Exigir(request.Desconto <= bases.Sum(), "O desconto geral excede o valor dos itens.");
         var descontoGeral = Ratear(request.Desconto, bases); var fretes = Ratear(request.Frete, bases); var despesas = Ratear(request.Despesas, bases);
         var total = Moeda(brutos.Sum() - descontos.Sum() - request.Desconto + request.Frete + request.Despesas);
-        Exigir(total > 0 && request.Pagamentos is { Count: > 0 and <= 100 } && request.Pagamentos.All(p => p.Valor > 0 && Moeda(p.Valor) == p.Valor) && request.Pagamentos.Sum(p => p.Valor) == total, "Os pagamentos devem corresponder exatamente ao total da NF-e.");
+        Exigir(total > 0 && request.Pagamentos is { Count: > 0 and <= 100 } && request.Pagamentos.All(p => p.Valor > 0 && Moeda(p.Valor) == p.Valor), "Informe pagamentos válidos em centavos.");
         NfeAssinatura.ValidarTitular(cert, Digitos(empresa.Cnpj));
         var codigo = RandomNumberGenerator.GetInt32(0, 100000000).ToString("D8");
         var chave = Chave(empresa.Cnpj!, emissao, request.Serie, numero, codigo);
         var inf = new XElement(Ns + "infNFe", new XAttribute("Id", "NFe" + chave), new XAttribute("versao", "4.00"),
             E("ide", new object[] { E("cUF", "43"), E("cNF", codigo), E("natOp", request.Natureza.Trim()), E("mod", "55"), E("serie", request.Serie), E("nNF", numero), E("dhEmi", emissao.ToString("yyyy-MM-dd'T'HH:mm:sszzz")), E("tpNF", "1"), E("idDest", interestadual ? "2" : "1"), E("cMunFG", config.CodigoMunicipio), E("tpImp", "1"), E("tpEmis", "1"), E("cDV", chave[^1]), E("tpAmb", config.Ambiente), E("finNFe", "1"), E("indFinal", cliente.ConsumidorFinal ? "1" : "0"), E("indPres", request.IndicadorPresenca), E("procEmi", "0"), E("verProc", "UniflowAutoParts-1.0") }),
             E("emit", new object[] { E("CNPJ", Digitos(empresa.Cnpj)), E("xNome", empresa.RazaoSocial.Trim()), EnderecoXml("enderEmit", empresa.Endereco!, empresa.Numero!, empresa.Complemento, empresa.Bairro!, empresa.Cidade!, config.CodigoMunicipio, "RS", empresa.Cep!), E("IE", Digitos(empresa.InscricaoEstadual)), E("CRT", tax.Regime) }));
+        if (rtcRegular && tax.Regime == "1")
+            inf.Element(Ns + "emit")!.Add(E("tpRegimeIBSCBS", "1"));
         if (request.IndicadorPresenca is 2 or 3 or 9)
         {
             var ide = inf.Element(Ns + "ide")!; ide.Element(Ns + "procEmi")!.AddBeforeSelf(E("indIntermed", "0"));
@@ -176,6 +193,11 @@ public static class NfeGerador
         inf.Add(dest);
         var pisTotal = 0m; var cofinsTotal = 0m;
         var ibsSimplesTotal = 0m; var cbsSimplesTotal = 0m;
+        var icmsBaseTotal = 0m; var icmsTotal = 0m;
+        var rtcBaseTotal = 0m; var ibsUfTotal = 0m; var ibsMunTotal = 0m; var cbsRegularTotal = 0m;
+        var pIbsUf = somarRtc ? .05m : .1m;
+        var pIbsMun = somarRtc ? .05m : 0m;
+        var pCbs = somarRtc ? tax.AliquotaCbsRegular!.Value : .9m;
         for (var i = 0; i < request.Itens.Count; i++)
         {
             var item = request.Itens[i]; var p = produtos[item.ProdutoId]; var desconto = descontos[i] + descontoGeral[i];
@@ -184,18 +206,58 @@ public static class NfeGerador
             if (p.CEST > 0) prod.Add(E("CEST", p.CEST.ToString("D7")));
             prod.Add(E("CFOP", cfop), E("uCom", item.Unidade ?? p.UnidadeComercial), E("qCom", F(item.Quantidade, 4)), E("vUnCom", F(item.PrecoUnitario, 10)), E("vProd", F(brutos[i])), E("cEANTrib", p.Ean ?? "SEM GTIN"), E("uTrib", item.Unidade ?? p.UnidadeComercial), E("qTrib", F(item.Quantidade, 4)), E("vUnTrib", F(item.PrecoUnitario, 10)));
             if (fretes[i] > 0) prod.Add(E("vFrete", F(fretes[i]))); if (desconto > 0) prod.Add(E("vDesc", F(desconto))); if (despesas[i] > 0) prod.Add(E("vOutro", F(despesas[i]))); prod.Add(E("indTot", "1"));
-            var icms = E(icmsCode == "101" ? "ICMSSN101" : "ICMSSN102", new object[] { E("orig", item.Origem ?? p.OrigemMercadoria), E("CSOSN", icmsCode) });
-            if (icmsCode == "101") icms.Add(E("pCredSN", F(tax.IcmsRate!.Value, 4)), E("vCredICMSSN", F(Moeda(baseFiscal * tax.IcmsRate.Value / 100))));
-            var imposto = E("imposto", E("ICMS", icms));
+            var origem = item.Origem ?? p.OrigemMercadoria;
+            var icmsRate = tax.IcmsRate!.Value / 100;
+            var vIcms = icmsNormal ? Moeda(baseFiscal * icmsRate) : 0;
+            var baseIcms = icmsNormal ? baseFiscal : 0;
+            decimal vPis = 0, vCofins = 0;
+            XElement? pis = null, cofins = null;
             if (informarPisCofins)
             {
-                imposto.Add(Contribuicao("PIS", tax.PisCode, tax.PisRate!.Value, baseFiscal, out var vPis));
-                imposto.Add(Contribuicao("COFINS", tax.CofinsCode, tax.CofinsRate!.Value, baseFiscal, out var vCofins));
+                var baseContribuicoes = baseFiscal - vIcms;
+                pis = Contribuicao("PIS", tax.PisCode, tax.PisRate!.Value, baseContribuicoes, out vPis);
+                cofins = Contribuicao("COFINS", tax.CofinsCode, tax.CofinsRate!.Value, baseContribuicoes, out vCofins);
                 pisTotal += vPis;
                 cofinsTotal += vCofins;
             }
+            var baseRtc = Math.Max(0, baseFiscal - vIcms - vPis - vCofins);
+            if (somarRtc && icmsNormal)
+                baseRtc = Moeda(baseFiscal * (1 - icmsRate) / (1 + icmsRate * (pIbsUf + pIbsMun + pCbs) / 100));
+            var vIbsUf = Moeda(baseRtc * pIbsUf / 100);
+            var vIbsMun = Moeda(baseRtc * pIbsMun / 100);
+            var vCbs = Moeda(baseRtc * pCbs / 100);
+            var valorItem = baseFiscal + (somarRtc ? vIbsUf + vIbsMun + vCbs : 0);
+            if (somarRtc && icmsNormal)
+            {
+                baseIcms = valorItem;
+                vIcms = Moeda(baseIcms * icmsRate);
+                baseRtc = Math.Max(0, baseFiscal - vIcms);
+            }
+            var icms = icmsNormal
+                ? E("ICMS00", new object[] { E("orig", origem), E("CST", "00"), E("modBC", "3"), E("vBC", F(baseIcms)), E("pICMS", F(tax.IcmsRate.Value, 4)), E("vICMS", F(vIcms)) })
+                : E(icmsCode == "101" ? "ICMSSN101" : "ICMSSN102", new object[] { E("orig", origem), E("CSOSN", icmsCode) });
+            if (icmsCode == "101") icms.Add(E("pCredSN", F(tax.IcmsRate.Value, 4)), E("vCredICMSSN", F(Moeda(valorItem * icmsRate))));
+            icmsBaseTotal += baseIcms;
+            icmsTotal += vIcms;
+            var imposto = E("imposto", E("ICMS", icms));
+            imposto.Add(pis, cofins);
             var det = new XElement(Ns + "det", new XAttribute("nItem", i + 1), prod, imposto);
-            if (informarRtc)
+            if (rtcRegular)
+            {
+                if (tax.Regime == "1") prod.Add(E("cAtivSN", "01"));
+                rtcBaseTotal += baseRtc;
+                ibsUfTotal += vIbsUf;
+                ibsMunTotal += vIbsMun;
+                cbsRegularTotal += vCbs;
+                imposto.Add(E("IBSCBS", new object[] { E("CST", "000"), E("cClassTrib", item.CClassTrib),
+                    E("gIBSCBS", new object[] { E("vBC", F(baseRtc)),
+                        E("gIBSUF", new object[] { E("pIBSUF", F(pIbsUf, 4)), E("vIBSUF", F(vIbsUf)) }),
+                        E("gIBSMun", new object[] { E("pIBSMun", F(pIbsMun, 4)), E("vIBSMun", F(vIbsMun)) }),
+                        E("vIBS", F(vIbsUf + vIbsMun)),
+                        E("gCBS", new object[] { E("pCBS", F(pCbs, 4)), E("vCBS", F(vCbs)) }) }) }));
+                det.Add(E("vItem", F(valorItem)));
+            }
+            else if (informarRtc)
             {
                 var ibsSimples = Moeda(baseFiscal * aliquotaIbs / 100);
                 var cbsSimples = Moeda(baseFiscal * aliquotaCbs / 100);
@@ -212,9 +274,22 @@ public static class NfeGerador
             }
             inf.Add(det);
         }
+        var totalComRtc = total + (somarRtc ? ibsUfTotal + ibsMunTotal + cbsRegularTotal : 0);
+        Exigir(request.Pagamentos.Sum(p => p.Valor) == totalComRtc, $"Os pagamentos devem corresponder ao total da NF-e ({F(totalComRtc)}).");
         var totals = E("ICMSTot", new object[] { E("vBC", "0.00"), E("vICMS", "0.00"), E("vICMSDeson", "0.00"), E("vFCP", "0.00"), E("vBCST", "0.00"), E("vST", "0.00"), E("vFCPST", "0.00"), E("vFCPSTRet", "0.00"), E("vProd", F(brutos.Sum())), E("vFrete", F(request.Frete)), E("vSeg", "0.00"), E("vDesc", F(descontos.Sum() + request.Desconto)), E("vII", "0.00"), E("vIPI", "0.00"), E("vIPIDevol", "0.00"), E("vPIS", F(pisTotal)), E("vCOFINS", F(cofinsTotal)), E("vOutro", F(request.Despesas)), E("vNF", F(total)) });
         var totalXml = E("total", totals);
-        if (informarRtc)
+        if (rtcRegular)
+        {
+            totals.Element(Ns + "vBC")!.Value = F(icmsBaseTotal);
+            totals.Element(Ns + "vICMS")!.Value = F(icmsTotal);
+            totalXml.Add(E("IBSCBSTot", new object[] {
+                E("vBCIBSCBS", F(rtcBaseTotal)),
+                E("gIBS", new object[] { TotalRegular("gIBSUF", "vIBSUF", ibsUfTotal), TotalRegular("gIBSMun", "vIBSMun", ibsMunTotal),
+                    E("vIBS", F(ibsUfTotal + ibsMunTotal)), E("vCredPres", "0.00"), E("vCredPresCondSus", "0.00") }),
+                TotalRegular("gCBS", "vCBS", cbsRegularTotal, creditoPresumido: true)
+            }), E("vNFTot", F(totalComRtc)));
+        }
+        else if (informarRtc)
         {
             totalXml.Add(E("IBSCBSTot", new object[] { E("vBCIBSCBS", "0.00"),
                 E("gTribSN", new object[] { E("vIBSSN", F(ibsSimplesTotal)), E("vCBSSN", F(cbsSimplesTotal)) }) }),
@@ -233,8 +308,15 @@ public static class NfeGerador
         if (!string.IsNullOrWhiteSpace(request.Observacoes)) { Exigir(request.Observacoes.Length <= 500, "Observacoes devem ter ate 500 caracteres."); inf.Add(E("infAdic", E("infCpl", request.Observacoes.Trim()))); }
         var xml = NfeAssinatura.Assinar(new XElement(Ns + "NFe", inf), "infNFe", cert);
         ValidarSchema(xml);
-        return new NotaFiscal { EmpresaId = empresa.Id, Numero = numero.ToString(), Serie = request.Serie.ToString(), Emissao = emissao.UtcDateTime, Cliente = cliente.NomeRazaoSocial, DocumentoCliente = documento, Tipo = "NFe", Ambiente = config.Ambiente, Situacao = "Processando", ChaveAcesso = chave, Valor = total, Xml = xml, XmlEnvioNfe = xml, UsuarioEmissorId = usuarioId, SolicitacaoId = request.SolicitacaoId,
+        return new NotaFiscal { EmpresaId = empresa.Id, Numero = numero.ToString(), Serie = request.Serie.ToString(), Emissao = emissao.UtcDateTime, Cliente = cliente.NomeRazaoSocial, DocumentoCliente = documento, Tipo = "NFe", Ambiente = config.Ambiente, Situacao = "Processando", ChaveAcesso = chave, Valor = totalComRtc, Xml = xml, XmlEnvioNfe = xml, UsuarioEmissorId = usuarioId, SolicitacaoId = request.SolicitacaoId,
             Itens = request.Itens.Select(i => new NotaFiscalItem { ProdutoId = i.ProdutoId, Quantidade = i.Quantidade, PrecoUnitario = i.PrecoUnitario, CustoUnitario = produtos[i.ProdutoId].Custo }).ToList() };
+    }
+
+    private static XElement TotalRegular(string grupo, string campo, decimal valor, bool creditoPresumido = false)
+    {
+        var element = E(grupo, new object[] { E("vDif", "0.00"), E("vDevTrib", "0.00"), E(campo, F(valor)) });
+        if (creditoPresumido) element.Add(E("vCredPres", "0.00"), E("vCredPresCondSus", "0.00"));
+        return element;
     }
 
     private static XElement Contribuicao(string name, string cst, decimal rate, decimal value, out decimal tax)

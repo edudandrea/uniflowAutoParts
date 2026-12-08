@@ -111,8 +111,10 @@ public static class NotaFiscalXml
             throw new ArgumentException("Ambiente fiscal invalido ou divergente.");
         if (LerInfoComProtocolo(root, chave, ambiente) is null)
             throw new ArgumentException("O XML nao possui protocolo de autorizacao valido.");
+        var totais = info.Element(Ns + "total");
+        var valorFiscal = totais?.Element(Ns + "vNFTot") ?? totais?.Element(Ns + "ICMSTot")?.Element(Ns + "vNF");
         if (!DateTimeOffset.TryParse(Read(ide, "dhEmi"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var emissao)
-            || !decimal.TryParse(info.Element(Ns + "total")?.Element(Ns + "ICMSTot")?.Element(Ns + "vNF")?.Value,
+            || !decimal.TryParse(valorFiscal?.Value,
                 NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var valor) || valor < 0)
             throw new ArgumentException("Data de emissao ou valor da nota invalido.");
         var dest = info.Element(Ns + "dest");

@@ -18,12 +18,15 @@ public sealed class AmbienteFiscalController(AppDbContext db, TenantContext tena
         var ambiente = await db.ConfiguracoesFiscais.AsNoTracking().Where(c => c.EmpresaId == tenant.EmpresaId)
             .Select(c => (int?)c.Ambiente).SingleOrDefaultAsync(cancellationToken) ?? 2;
         var serie = await db.ConfiguracoesFiscais.Where(c => c.EmpresaId == tenant.EmpresaId).Select(c => (int?)c.SeriePadrao).SingleOrDefaultAsync(cancellationToken) ?? 1;
-        var regime = await db.ConfiguracoesTributarias.AsNoTracking().Where(c => c.EmpresaId == tenant.EmpresaId)
-            .Select(c => c.Regime).SingleOrDefaultAsync(cancellationToken);
+        var tax = await db.ConfiguracoesTributarias.AsNoTracking().SingleOrDefaultAsync(c => c.EmpresaId == tenant.EmpresaId, cancellationToken);
+        var regime = tax?.Regime;
         var data = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(-3)).DateTime);
+        var rtcRegular = NfeGerador.RtcRegular(tax, data);
         return Ok(new AmbienteFiscalResponse(SefazAmbientes.Nome(ambiente), SeriePadrao: serie, Regime: regime,
-            RtcSimplesDisponivel: NfeGerador.RtcSimplesDisponivel(regime, ambiente, data),
-            RtcSimplesObrigatoria: NfeGerador.RtcSimplesObrigatoria(regime, data)));
+            RtcSimplesDisponivel: !rtcRegular && NfeGerador.RtcSimplesDisponivel(regime, ambiente, data),
+            RtcSimplesObrigatoria: !rtcRegular && NfeGerador.RtcSimplesObrigatoria(regime, data),
+            RtcRegular: rtcRegular, RtcRegularCompoeTotal: rtcRegular && data.Year >= 2027,
+            AliquotaCbsRegular: rtcRegular ? tax?.AliquotaCbsRegular : null, AliquotaIcms: regime == "3" ? tax?.IcmsRate : null));
     }
 
     [HttpPut]

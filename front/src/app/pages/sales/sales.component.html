@@ -141,7 +141,10 @@
             @if (payment.forma === 'Boleto') { <button class="add-payment" type="button" disabled>Gerar boleto</button> }
           }
         }
-        <button class="full-payment" type="button" [disabled]="hasRegisteredPayment() || !activePaymentLabels().length" (click)="fillPayment()">Usar o valor total da venda<app-icon name="arrow-down" [size]="13" /></button>
+        <button class="full-payment" type="button" [disabled]="hasRegisteredPayment() || !activePaymentLabels().length || regularCbsMissing()" (click)="fillPayment()">Usar o valor total da venda<app-icon name="arrow-down" [size]="13" /></button>
+        @if (regularCbsMissing()) {
+          <p>Configure a alíquota vigente da CBS do regime regular antes de receber o pagamento.</p>
+        }
         <div class="paid-total"><span>Valor pago</span><strong>{{ currency(paid()) }}</strong></div>
         @if (balance() !== 0) {
           <div class="payment-balance" role="status"><span>{{ balance() < 0 ? 'Valor excedente' : 'Valor a distribuir' }}</span><strong>{{ currency(balance() < 0 ? -balance() : balance()) }}</strong></div>
@@ -213,6 +216,13 @@
         @if (!emissionAttempted() && legacyCfopWarning(); as warning) {
           <p class="review-address-warning" role="alert">{{ warning }}</p>
         }
+        @if (emitir && !emissionAttempted() && (fiscalRegime() === '1' || rtcRegular())) {
+          @if (fiscalRegime() === '1' && fiscalEnvironment() === 'producao' && !rtcDisponivel()) {
+            <p class="review-tax-help">Para a revenda pelo Simples Nacional, o emissor libera IBS, CBS, CST e cClassTrib em produção a partir de 1º de janeiro de 2027. Para testar agora, selecione Homologação em Configurações &gt; Certificado e Tributações.</p>
+          } @else if (rtcDisponivel() && missingRtcClassification()) {
+            <p class="review-tax-help">Para incluir IBS, CBS, CST e cClassTrib no XML, preencha a classificação em Dados fiscais dos itens.</p>
+          }
+        }
       </section>
     </div>
     <section class="review-card review-items"><div class="review-card-heading"><h3><span class="review-section-icon"><app-icon name="shopping-cart" [size]="17" /></span>Itens da venda <span class="review-count">({{ itens().length }})</span></h3></div>
@@ -249,9 +259,9 @@
               <div class="fiscal-item-fields">@if (itens().length > 1) { <strong>{{ item.produto.descricao }}</strong> }
                 <label>Origem <b>*</b><select [ngModel]="item.origem ?? item.produto.origemMercadoria" (ngModelChange)="updateFiscalItem(item.produto.id, 'origem', $event)"><option value="">Selecione</option><option value="0">0 · Nacional</option><option value="1">1 · Estrangeira, importação direta</option><option value="2">2 · Estrangeira, mercado interno</option><option value="3">3 · Nacional, conteúdo importado &gt; 40%</option><option value="4">4 · Nacional, processo produtivo básico</option><option value="5">5 · Nacional, conteúdo importado até 40%</option><option value="6">6 · Importação direta, sem similar nacional</option><option value="7">7 · Mercado interno, sem similar nacional</option><option value="8">8 · Nacional, conteúdo importado &gt; 70%</option></select></label>
                 <label>NCM <b>*</b><input aria-label="NCM do produto" [ngModel]="item.ncm ?? (item.produto.ncm ? item.produto.ncm.toString().padStart(8, '0') : '')" (ngModelChange)="updateFiscalItem(item.produto.id, 'ncm', $event)" maxlength="8" inputmode="numeric" /></label><label>Unidade <b>*</b><input [ngModel]="item.unidade ?? item.produto.unidadeComercial ?? 'UN'" (ngModelChange)="updateFiscalItem(item.produto.id, 'unidade', $event)" maxlength="6" /></label>
-                @if (rtcSimplesDisponivel()) {
+                @if (rtcDisponivel()) {
                   <label class="rtc-classification">Classificação IBS/CBS<select [ngModel]="item.cClassTrib ?? ''" (ngModelChange)="updateFiscalItem(item.produto.id, 'cClassTrib', $event)">
-                    <option value="">Selecione</option><option value="000001">000001 · Tributação integral</option>
+                    <option value="">Selecione</option><option value="000001">000001 · CST 000 · Tributação integral</option>
                   </select></label>
                 }
               </div>
@@ -278,12 +288,22 @@
         </section>
       </div>
       <aside class="review-detail-side" aria-label="Tributação e valores">
+        @if (fiscalRegime() === '3') {
+          <section class="review-card review-tax">
+            <div class="review-card-heading"><h3><span class="review-section-icon"><app-icon name="boxes" [size]="17" /></span>Tributação do ICMS</h3></div>
+            <p class="review-tax-help">A revenda interna com tributação integral usa o CST 00 e a alíquota de ICMS configurada na empresa.</p>
+          </section>
+        } @else {
         <section class="review-card review-tax"><div class="review-card-heading"><h3><span class="review-section-icon"><app-icon name="boxes" [size]="17" /></span>Tributação do ICMS</h3></div>
           <fieldset class="sale-fields" [disabled]="emissionAttempted() || emissionBusy()"><legend class="review-sr-only">Tributação desta venda</legend><label>CSOSN <b>*</b><select aria-label="CSOSN desta venda" [(ngModel)]="csosn"><option value="">Usar configuração da empresa</option><option value="101">101 · Tributada com permissão de crédito</option><option value="102">102 · Tributada sem permissão de crédito</option><option value="103">103 · Isenção por faixa de receita bruta</option><option value="300">300 · Imune</option><option value="400">400 · Não tributada pelo Simples Nacional</option></select></label></fieldset>
           <p class="review-tax-help"><app-icon name="info" [size]="17" /><span>Use o CSOSN aplicável à venda. O 101 exige destinatário contribuinte com direito a crédito.</span></p>
         </section>
+        }
         <section class="review-card review-summary" id="review-summary" tabindex="-1"><div class="review-card-heading"><h3><span class="review-section-icon"><app-icon name="receipt-text" [size]="17" /></span>Resumo financeiro</h3></div>
           <dl><div><dt>Subtotal ({{ itens().length }} {{ itens().length === 1 ? 'item' : 'itens' }})</dt><dd>{{ currency(subtotal()) }}</dd></div><div><dt>Descontos</dt><dd>{{ currency(itemDiscount() + (desconto || 0)) }}</dd></div><div><dt>Frete</dt><dd>{{ currency(frete || 0) }}</dd></div><div><dt>Outras despesas</dt><dd>{{ currency(despesas || 0) }}</dd></div></dl>
+          @if (rtcRegularCompoeTotal()) {
+            <dl><div><dt>IBS e CBS</dt><dd>{{ currency(tributosRegimeRegular()) }}</dd></div></dl>
+          }
           <div class="grand-total"><span>Total da venda</span><strong>{{ currency(total()) }}</strong></div>
           <div class="review-payments"><span>Pagamento</span>@for (payment of pagamentos(); track payment.id) { <div><span>{{ payment.forma }}</span><strong>{{ currency(payment.valor) }}</strong></div> }</div>
         </section>

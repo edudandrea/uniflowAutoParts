@@ -17,8 +17,8 @@ import { SalesComponent } from './sales.component';
   const customer = { id: 7, nomeRazaoSocial: 'Cliente cadastrado', cpfCnpj: '11111111000111', ativo: true, relacionamento: 1 };
   const draftKey = sessionStub().storageKey('venda:rascunho');
 
-  function catalog(products = [product], fiscalEnvironment: 'homologacao' | 'producao' = 'homologacao', rtc = false) {
-    http.expectOne(`${environment.apiUrl}/fiscal/ambiente`).flush({ environment: fiscalEnvironment, emissaoDisponivel: true, regime: '1', rtcSimplesDisponivel: rtc, rtcSimplesObrigatoria: rtc });
+  function catalog(products = [product], fiscalEnvironment: 'homologacao' | 'producao' = 'homologacao', rtc = false, regular = false) {
+    http.expectOne(`${environment.apiUrl}/fiscal/ambiente`).flush({ environment: fiscalEnvironment, emissaoDisponivel: true, regime: regular ? '3' : '1', rtcSimplesDisponivel: rtc, rtcSimplesObrigatoria: rtc, rtcRegular: regular });
     http.expectOne(req => req.url === `${environment.apiUrl}/clientes`).flush([customer]);
     http.expectOne(req => req.url === `${environment.apiUrl}/produtos`).flush({ produtos: products, total: products.length });
     http.expectOne(`${environment.apiUrl}/formas-pagamento`).flush([{ tipo: 'pix', ativa: true }]);
@@ -72,8 +72,8 @@ import { SalesComponent } from './sales.component';
 
   const destination = { inscricaoEstadual: '2243658790', indicadorIe: 1, consumidorFinal: false, logradouro: 'Rua de teste', numero: '10', complemento: '', bairro: 'Centro', municipio: 'Porto Alegre', codigoMunicipio: '4314902', uf: 'RS', cep: '90000000' };
   const authorized = { id: 37, numero: '2', serie: '1', chaveAcesso: '43' + '1'.repeat(42), ambiente: 1, situacao: 'Autorizada', codigo: '100', motivo: 'Autorizado o uso da NF-e', protocolo: '143260000000001', podeReenviar: false };
-  async function prepareEmission(address = destination, rtc = false) {
-    fixture.destroy(); fixture = TestBed.createComponent(SalesComponent); element = fixture.nativeElement; fixture.detectChanges(); catalog([product], 'producao', rtc);
+  async function prepareEmission(address = destination, rtc = false, regular = false) {
+    fixture.destroy(); fixture = TestBed.createComponent(SalesComponent); element = fixture.nativeElement; fixture.detectChanges(); catalog([product], 'producao', rtc, regular);
     await input('[aria-label="Buscar cliente"]', 'Cliente');
     element.querySelector<HTMLButtonElement>('.customer-panel .search-results button')!.click(); fixture.detectChanges();
     await addProduct(); element.querySelector<HTMLButtonElement>('.full-payment')!.click(); fixture.detectChanges();
@@ -85,6 +85,7 @@ import { SalesComponent } from './sales.component';
 
   it('automatically fills the recipient address from the customer registry and sends the reviewed values', async () => {
     await prepareEmission();
+    expect(element.querySelector('.operation-review .review-tax-help')?.textContent).toContain('Para testar agora, selecione Homologação');
     expect(element.querySelector<HTMLInputElement>('[aria-label="Logradouro do destinatário"]')!.value).toBe(destination.logradouro);
     expect(element.querySelector<HTMLInputElement>('[aria-label="CEP do destinatário"]')!.value).toBe(destination.cep);
     expect(element.querySelector<HTMLInputElement>('[aria-label="Código IBGE do destinatário"]')!.value).toBe(destination.codigoMunicipio);
@@ -100,6 +101,7 @@ import { SalesComponent } from './sales.component';
 
   it('requires the RTC classification and sends it on the invoice item', async () => {
     await prepareEmission(destination, true);
+    expect(element.querySelector('.operation-review .review-tax-help')?.textContent).toContain('preencha a classificação');
     element.querySelector<HTMLButtonElement>('.invoice-button')!.click();
     http.expectNone(`${environment.apiUrl}/notas-fiscais/emitir`);
     expect(element.querySelector<HTMLDetailsElement>('#review-tax')!.open).toBe(true);
@@ -108,10 +110,27 @@ import { SalesComponent } from './sales.component';
     classification.value = '000001';
     classification.dispatchEvent(new Event('change'));
     fixture.detectChanges();
+    expect(element.querySelector('.operation-review .review-tax-help')).toBeNull();
     element.querySelector<HTMLButtonElement>('.invoice-button')!.click();
 
     const emission = http.expectOne(`${environment.apiUrl}/notas-fiscais/emitir`);
     expect(emission.request.body.itens[0].cClassTrib).toBe('000001');
+    emission.flush(authorized);
+  });
+
+  it('requires item classification in the regular regime and uses the company ICMS configuration', async () => {
+    await prepareEmission(destination, false, true);
+    expect(element.querySelector('[aria-label="CSOSN desta venda"]')).toBeNull();
+    element.querySelector<HTMLButtonElement>('.invoice-button')!.click();
+    http.expectNone(`${environment.apiUrl}/notas-fiscais/emitir`);
+    const classification = element.querySelector<HTMLSelectElement>('.rtc-classification select')!;
+    classification.value = '000001';
+    classification.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    element.querySelector<HTMLButtonElement>('.invoice-button')!.click();
+    const emission = http.expectOne(`${environment.apiUrl}/notas-fiscais/emitir`);
+    expect(emission.request.body.itens[0].cClassTrib).toBe('000001');
+    expect(emission.request.body.csosn).toBeUndefined();
     emission.flush(authorized);
   });
 

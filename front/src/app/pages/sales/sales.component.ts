@@ -49,6 +49,12 @@ export class SalesComponent {
   protected readonly fiscalRegime = signal<string | null>(null);
   protected readonly rtcSimplesDisponivel = signal(false);
   protected readonly rtcSimplesObrigatoria = signal(false);
+  protected readonly rtcRegular = signal(false);
+  protected readonly rtcRegularCompoeTotal = signal(false);
+  private aliquotaCbsRegular: number | null = null;
+  private aliquotaIcmsRegular = 0;
+  protected readonly rtcDisponivel = computed(() => this.rtcSimplesDisponivel() || this.rtcRegular());
+  protected readonly missingRtcClassification = computed(() => this.itens().some(item => !item.cClassTrib));
 
   protected readonly emissionBusy = signal(false);
   protected readonly emissionAttempted = signal(false);
@@ -121,8 +127,9 @@ export class SalesComponent {
     if (!this.emissionPayload && this.destinationError()) { this.notify('Atualize os dados do cadastro antes de emitir: ' + this.destinationError(), 'info', true); return; }
     if (!this.destination && !this.emissionPayload) { this.notify('Carregue e revise o endereço fiscal do destinatário antes de emitir.', 'info', true); return; }
     if (!this.emissionPayload && this.legacyCfopWarning()) { this.notify(this.legacyCfopWarning(), 'info', true); return; }
-    if (!this.emissionPayload && this.rtcSimplesDisponivel() &&
-        (this.rtcSimplesObrigatoria() || this.itens().some(i => i.cClassTrib)) && this.itens().some(i => !i.cClassTrib)) {
+    if (!this.emissionPayload && this.regularCbsMissing()) { this.notify('Configure a alíquota vigente da CBS do regime regular antes de emitir.', 'info', true); return; }
+    if (!this.emissionPayload && this.rtcDisponivel() &&
+        (this.rtcRegular() || this.rtcSimplesObrigatoria() || this.itens().some(i => i.cClassTrib)) && this.missingRtcClassification()) {
       this.notify('Confira a classificação do IBS e da CBS em Dados fiscais dos itens.', 'info', true);
       const details = this.reviewDialog()?.nativeElement.querySelector<HTMLDetailsElement>('#review-tax');
       if (details) { details.open = true; details.focus(); }
@@ -137,8 +144,8 @@ export class SalesComponent {
         retiradaNoEstabelecimento: this.localPickup() || undefined,
         desconto: this.desconto || 0, frete: this.frete || 0, despesas: this.despesas || 0, observacoes: this.observacoes,
         itens: this.itens().map(i => ({ produtoId: i.produto.id, quantidade: i.quantidade, precoUnitario: i.preco, descontoPercentual: i.desconto,
-          origem: i.origem ?? i.produto.origemMercadoria ?? '', ncm: i.ncm ?? (i.produto.ncm ? String(i.produto.ncm).padStart(8, '0') : ''), unidade: i.unidade ?? i.produto.unidadeComercial ?? 'UN', cClassTrib: this.rtcSimplesDisponivel() && i.cClassTrib ? i.cClassTrib : undefined })),
-        destinatario: this.destination ?? undefined, csosn: this.csosn || undefined,
+          origem: i.origem ?? i.produto.origemMercadoria ?? '', ncm: i.ncm ?? (i.produto.ncm ? String(i.produto.ncm).padStart(8, '0') : ''), unidade: i.unidade ?? i.produto.unidadeComercial ?? 'UN', cClassTrib: this.rtcDisponivel() && i.cClassTrib ? i.cClassTrib : undefined })),
+        destinatario: this.destination ?? undefined, csosn: this.fiscalRegime() === '3' ? undefined : this.csosn || undefined,
         pagamentos: this.pagamentos().map(p => ({ forma: p.forma, valor: p.valor })),
         confirmacoesPix: this.pagamentos().filter(p => p.pixConfirmado).map(p => p.id),
       };
@@ -315,6 +322,10 @@ export class SalesComponent {
         this.fiscalRegime.set(settings.regime ?? null);
         this.rtcSimplesDisponivel.set(settings.rtcSimplesDisponivel ?? false);
         this.rtcSimplesObrigatoria.set(settings.rtcSimplesObrigatoria ?? false);
+        this.aliquotaCbsRegular = settings.aliquotaCbsRegular ?? null;
+        this.aliquotaIcmsRegular = settings.aliquotaIcms ?? 0;
+        this.rtcRegular.set(settings.rtcRegular ?? false);
+        this.rtcRegularCompoeTotal.set(settings.rtcRegularCompoeTotal ?? false);
         this.environmentError.set('');
       },
       error: () => { this.fiscalEnvironment.set(null); this.environmentError.set('Não foi possível carregar o ambiente fiscal da empresa.'); },
@@ -389,7 +400,50 @@ export class SalesComponent {
   }
   protected removeItem(id: number): void { this.itens.update(items => items.filter(i => i.produto.id !== id)); }
   protected itemTotal(i: SaleItem): number { return this.round(i.quantidade * i.preco * (1 - i.desconto / 100)); }
-  protected total(): number { return this.round(Math.max(0, this.subtotal() - this.itemDiscount() - (this.desconto || 0) + (this.frete || 0) + (this.despesas || 0))); }
+  protected total(): number {
+    if (this.rtcRegular() && this.emitir) {
+      const items = this.basesRegimeRegular();
+      return this.round(items.reduce((sum, base) => sum + base, 0) + this.tributosRegimeRegular(items));
+    }
+    return this.round(Math.max(0, this.subtotal() - this.itemDiscount() - (this.desconto || 0) + (this.frete || 0) + (this.despesas || 0)));
+  }
+
+  private basesRegimeRegular(): number[] {
+    const bases = this.itens().map(item => {
+      const bruto = this.round(item.quantidade * item.preco);
+      return this.round(bruto - this.round(bruto * item.desconto / 100));
+    });
+    const ratear = (total: number): number[] => {
+      let saldo = Math.round(total * 100);
+      let peso = bases.reduce((sum, base) => sum + Math.round(base * 100), 0);
+      return bases.map((base, i) => {
+        const centavos = Math.round(base * 100);
+        const parcela = i === bases.length - 1 ? saldo : peso === 0 ? 0 : Math.round(saldo * centavos / peso);
+        saldo -= parcela;
+        peso -= centavos;
+        return parcela / 100;
+      });
+    };
+    const descontos = ratear(this.desconto || 0);
+    const fretes = ratear(this.frete || 0);
+    const despesas = ratear(this.despesas || 0);
+    return bases.map((base, i) => this.round(base - descontos[i] + fretes[i] + despesas[i]));
+  }
+
+  protected tributosRegimeRegular(items = this.basesRegimeRegular()): number {
+    if (!this.emitir || !this.rtcRegularCompoeTotal() || this.aliquotaCbsRegular == null) return 0;
+    const icms = this.aliquotaIcmsRegular / 100;
+    const cbs = this.aliquotaCbsRegular / 100;
+    const ibs = 0.0005;
+    return this.round(items.reduce((sum, valor) => {
+      const base = this.round(valor * (1 - icms) / (1 + icms * (2 * ibs + cbs)));
+      return sum + 2 * this.round(base * ibs) + this.round(base * cbs);
+    }, 0));
+  }
+
+  protected regularCbsMissing(): boolean {
+    return this.emitir && this.rtcRegularCompoeTotal() && !(this.aliquotaCbsRegular && this.aliquotaCbsRegular > 0);
+  }
   protected paid(): number {
     return this.round(this.pagamentos().filter(p => p.pixConfirmado || this.legacyPayment(p)).reduce((sum, p) => sum + p.valor, 0));
   }
@@ -571,6 +625,7 @@ export class SalesComponent {
   protected finish(): void {
     if (!this.cliente()) { this.notify('Selecione um cliente para continuar.', 'info', false); return; }
     if (!this.itens().length) { this.notify('Adicione pelo menos um produto à venda.', 'info', false); return; }
+    if (!this.emissionPayload && this.regularCbsMissing()) { this.notify('Configure a alíquota vigente da CBS do regime regular antes de revisar esta venda.', 'info', false); return; }
     if (this.desconto < 0 || this.frete < 0 || this.despesas < 0 || this.desconto > this.subtotal() - this.itemDiscount()) { this.notify('Revise os descontos, frete e despesas da venda.', 'info', false); return; }
     if (this.balance() !== 0) { this.notify('O valor dos pagamentos deve ser igual ao total da venda.', 'info', false); return; }
     const paymentIssue = this.emitir && !this.emissionPayload ? this.paymentIssue() : '';

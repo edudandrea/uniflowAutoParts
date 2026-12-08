@@ -11,7 +11,9 @@ public sealed record ConfiguracaoTributariaRequest(
     [Range(typeof(decimal), "0", "100")] decimal? PisRate,
     [Range(typeof(decimal), "0", "100")] decimal? CofinsRate,
     [Range(typeof(decimal), "0", "100")] decimal? AliquotaEfetivaIbsSimples = null,
-    [Range(typeof(decimal), "0", "100")] decimal? AliquotaEfetivaCbsSimples = null) : IValidatableObject
+    [Range(typeof(decimal), "0", "100")] decimal? AliquotaEfetivaCbsSimples = null,
+    bool OptanteRegimeRegularIbsCbs = false,
+    [Range(typeof(decimal), "0", "100")] decimal? AliquotaCbsRegular = null) : IValidatableObject
 {
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
@@ -23,7 +25,7 @@ public sealed record ConfiguracaoTributariaRequest(
         if (AliquotaEfetivaIbsSimples.HasValue != AliquotaEfetivaCbsSimples.HasValue)
             yield return new ValidationResult("Informe as duas alíquotas efetivas do Simples Nacional, inclusive quando forem zero.",
                 [nameof(AliquotaEfetivaIbsSimples), nameof(AliquotaEfetivaCbsSimples)]);
-        if (new[] { IcmsRate, PisRate, CofinsRate, AliquotaEfetivaIbsSimples, AliquotaEfetivaCbsSimples }.Any(rate => rate.HasValue && decimal.Round(rate.Value, 4) != rate.Value))
+        if (new[] { IcmsRate, PisRate, CofinsRate, AliquotaEfetivaIbsSimples, AliquotaEfetivaCbsSimples, AliquotaCbsRegular }.Any(rate => rate.HasValue && decimal.Round(rate.Value, 4) != rate.Value))
             yield return new ValidationResult("Informe aliquotas com ate quatro casas decimais.");
     }
 }

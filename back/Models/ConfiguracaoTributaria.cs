@@ -12,4 +12,6 @@ public sealed class ConfiguracaoTributaria
     public decimal? CofinsRate { get; set; }
     public decimal? AliquotaEfetivaIbsSimples { get; set; }
     public decimal? AliquotaEfetivaCbsSimples { get; set; }
+    public bool OptanteRegimeRegularIbsCbs { get; set; }
+    public decimal? AliquotaCbsRegular { get; set; }
 }

@@ -37,7 +37,7 @@ O fluxo atende **NF-e modelo 55 de revenda normal por emitentes do RS**. Aceita 
 
 O CFOP é calculado no backend a partir da UF do endereço fiscal efetivo, da condição de ICMS do destinatário e do regime do emitente. A revenda estadual usa 5.102. A interestadual usa 6.102 para contribuinte, isento ou emitente MEI e 6.108 para destinatário não contribuinte em revenda por emitente do Simples Nacional (CRT 1). Para consumidor final pessoa física não contribuinte de outra UF, a retirada presencial imediata no estabelecimento do RS pode ser indicada na revisão e usa 5.102.
 
-Substituição tributária, IPI, operações com exterior, regime regular do IBS/CBS, Imposto Seletivo, outras finalidades fiscais, NFC-e e contingência exigem implementação adicional. Não há inutilização de numeração ou cancelamento extemporâneo. Validar o schema não substitui a autorização da SEFAZ nem a revisão do enquadramento tributário.
+Substituição tributária, IPI, operações com exterior, Imposto Seletivo, outras finalidades fiscais, NFC-e e contingência exigem implementação adicional. Não há inutilização de numeração ou cancelamento extemporâneo. Validar o schema não substitui a autorização da SEFAZ nem a revisão do enquadramento tributário.
 
 Os testes automatizados usam certificados sintéticos e transporte SEFAZ simulado. Nenhuma nota real foi emitida durante a implementação. Para operar, publique o backend e o frontend atualizados, aplique as migrações e configure os dados reais da empresa, o certificado e a numeração.
 
@@ -52,6 +52,14 @@ Para esse fluxo, a emissão em produção aceita o preenchimento a partir de jan
 - [Notas Técnicas 2025.002 e 2026.005 e pacote de schemas oficiais](https://dfe-portal.svrs.rs.gov.br/Nfe/Documentos).
 - [Tabela oficial de classificação tributária (CST e cClassTrib)](https://dfe-portal.svrs.rs.gov.br/CFF/ClassificacaoTributaria).
 - [Cronograma oficial da Receita Federal](https://www.gov.br/receitafederal/pt-br/acesso-a-informacao/acoes-e-programas/reforma-tributaria-do-consumo/orientacoes-da-reforma-tributaria/cronograma).
+
+## IBS e CBS no regime regular
+
+Em **Configurações > Certificado e Tributações**, cadastre o **Regime normal (CRT 3)** e o ICMS CST 00 com a alíquota aplicável à revenda interna no RS. Para empresa do **Simples Nacional (CRT 1)** com opção pelo regime regular de IBS/CBS, marque a opção no cadastro fiscal no período de vigência. O emissor aplica essa opção a partir de 2027 e mantém o CSOSN de ICMS. O fluxo cobre revenda integral com CST 000 e cClassTrib 000001, confirmados nos dados fiscais de cada item.
+
+Em 2026, a NF-e de regime normal destaca IBS estadual de 0,1%, IBS municipal de 0% e CBS de 0,9%, mantendo os grupos de PIS e Cofins e o total a pagar da venda. Em 2027 e 2028, cadastre a alíquota vigente da CBS para a operação. O sistema usa IBS estadual e municipal de 0,05% cada e soma IBS e CBS ao pagamento. Informe preços de venda antes do acréscimo de IBS e CBS. As alíquotas e o enquadramento precisam corresponder à operação.
+
+ICMS de regime normal para vendas interestaduais, excesso de sublimite, classificações diferenciadas de IBS/CBS e alíquotas de IBS a partir de 2029 exigem implementação adicional.
 
 ## Referências oficiais
 

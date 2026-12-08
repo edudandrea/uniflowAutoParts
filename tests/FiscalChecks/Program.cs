@@ -235,6 +235,58 @@ var rtcHomolog = XDocument.Parse(CriarRtc(rtcRequest, rtcTax, ensaio, 2).XmlEnvi
 Check(rtcHomolog.Descendants(ns + "IBSCBS").Count() == 2 && rtcHomolog.Descendants(ns + "PIS").Count() == 2,
     "A homologação deve permitir testar o leiaute do Simples em 2026 sem remover PIS e COFINS vigentes.");
 
+var regularRequest = NfeFixtures.Request() with
+{
+    Itens = [new(1, 1, 100, 0, CClassTrib: "000001")],
+    Pagamentos = [new("Pix", 100)]
+};
+var regularTax = NfeFixtures.Tax();
+regularTax.Regime = "3";
+regularTax.IcmsCode = "00";
+regularTax.IcmsRate = 18m;
+regularTax.PisCode = regularTax.CofinsCode = "01";
+regularTax.PisRate = 1.65m;
+regularTax.CofinsRate = 7.60m;
+var regular2026 = XDocument.Parse(CriarRtc(regularRequest, regularTax, ensaio).XmlEnvioNfe);
+var regularItem = regular2026.Descendants(ns + "IBSCBS").Single();
+var regularGrupo = regularItem.Element(ns + "gIBSCBS")!;
+Check(regularItem.Element(ns + "CST")?.Value == "000" &&
+    regularItem.Element(ns + "cClassTrib")?.Value == "000001" &&
+    regularGrupo.Element(ns + "vBC")?.Value == "74.42" &&
+    regularGrupo.Element(ns + "vIBS")?.Value == "0.07" &&
+    regularGrupo.Element(ns + "gCBS")?.Element(ns + "vCBS")?.Value == "0.67" &&
+    regular2026.Descendants(ns + "vNFTot").Single().Value == "100.00",
+    "O regime regular em 2026 deve descontar os tributos da base e destacar IBS e CBS sem somá-los ao pagamento.");
+var regularTotais = regular2026.Descendants(ns + "IBSCBSTot").Single();
+Check(regularTotais.Element(ns + "vBCIBSCBS")?.Value == "74.42" &&
+    regularTotais.Element(ns + "gIBS")?.Element(ns + "vIBS")?.Value == "0.07" &&
+    regularTotais.Element(ns + "gCBS")?.Element(ns + "vCBS")?.Value == "0.67" &&
+    regular2026.Descendants(ns + "ICMS00").Single().Element(ns + "vICMS")?.Value == "18.00",
+    "O regime normal deve informar o ICMS CST 00 e os totalizadores regulares.");
+Reject(() => CriarRtc(NfeFixtures.Request(), regularTax, ensaio), "Aceitou item do regime regular sem cClassTrib.");
+
+regularTax.AliquotaCbsRegular = 10m;
+var regularNote2027 = CriarRtc(regularRequest with { Pagamentos = [new("Pix", 108.13m)] }, regularTax, primeiroDiaObrigatorio);
+var regular2027 = XDocument.Parse(regularNote2027.XmlEnvioNfe);
+Check(regularNote2027.Valor == 108.13m && regular2027.Descendants(ns + "vNFTot").Single().Value == "108.13" &&
+    regular2027.Descendants(ns + "ICMS00").Single().Element(ns + "vBC")?.Value == "108.13" &&
+    regular2027.Descendants(ns + "gIBSCBS").Single().Element(ns + "vBC")?.Value == "80.54",
+    "A nota de 2027 deve somar IBS e CBS ao pagamento e manter as bases de ICMS e IBS/CBS coerentes.");
+Reject(() => CriarRtc(regularRequest, regularTax, primeiroDiaObrigatorio), "Aceitou pagamento de 2027 sem IBS e CBS.");
+
+var hibrido = NfeFixtures.Tax();
+hibrido.IcmsCode = "102";
+hibrido.IcmsCode = "102";
+hibrido.OptanteRegimeRegularIbsCbs = true;
+hibrido.AliquotaCbsRegular = 10m;
+var hibrido2027 = XDocument.Parse(CriarRtc(regularRequest with { Pagamentos = [new("Pix", 110.10m)] }, hibrido, primeiroDiaObrigatorio).XmlEnvioNfe);
+Check(hibrido2027.Descendants(ns + "CRT").Single().Value == "1" &&
+    hibrido2027.Descendants(ns + "tpRegimeIBSCBS").Single().Value == "1" &&
+    hibrido2027.Descendants(ns + "cAtivSN").Single().Value == "01" &&
+    hibrido2027.Descendants(ns + "gIBSCBS").Count() == 1 &&
+    hibrido2027.Descendants(ns + "ICMSSN102").Count() == 1,
+    "A opção pelo regime regular deve preservar o ICMS do Simples e gerar gIBSCBS.");
+
 Console.WriteLine($"Fiscal checks: {checks} passed. Nenhuma chamada externa realizada.");
 
 sealed class FiscalTestClock(DateTimeOffset instante) : TimeProvider
