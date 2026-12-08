@@ -13,7 +13,7 @@ import { SalesComponent } from './sales.component';
   let fixture: ComponentFixture<SalesComponent>;
   let http: HttpTestingController;
   let element: HTMLElement;
-  const product = { id: 17, sku: 610, descricao: 'Filtro de óleo', marca: 'Marca cadastrada', preco: 42.9, custo: 12.5, ativo: true, ncm: 84212300, origemMercadoria: '0', unidadeComercial: 'UN' };
+  const product = { id: 17, sku: 610, codfabricante: 98452, descricao: 'Filtro de óleo', marca: 'Marca cadastrada', preco: 42.9, custo: 12.5, ativo: true, ncm: 84212300, origemMercadoria: '0', unidadeComercial: 'UN' };
   const customer = { id: 7, nomeRazaoSocial: 'Cliente cadastrado', cpfCnpj: '11111111000111', ativo: true, relacionamento: 1 };
   const draftKey = sessionStub().storageKey('venda:rascunho');
 
@@ -396,6 +396,19 @@ import { SalesComponent } from './sales.component';
     fixture.detectChanges();
     expect(element.querySelector('.paid-total')!.textContent).toContain('0,00');
     expect(element.querySelector('.payment-balance')).toBeNull();
+  });
+
+  it('finds a product by its manufacturer code and adds it to the sale', async () => {
+    await input('[aria-label="Buscar produto"]', '984');
+    expect(element.querySelectorAll('.product-results button')).toHaveLength(1);
+
+    await input('[aria-label="Buscar produto"]', '98452');
+    const result = element.querySelector<HTMLButtonElement>('.product-results button')!;
+    expect(result.textContent).toContain('Código do fabricante 98452');
+    result.click();
+    fixture.detectChanges();
+
+    expect(element.querySelector('.items-panel tbody')?.textContent).toContain(product.descricao);
   });
 
   it('never substitutes the cost for an undefined sale price', async () => {

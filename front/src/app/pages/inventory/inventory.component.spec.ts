@@ -65,6 +65,28 @@ describe('InventoryComponent API integration', () => {
   const entriesUrl = `${environment.apiUrl}/estoque/entradas`;
   const resumo = { ...nota, importadoEm: '2026-11-10T12:00:00Z' };
 
+  it('shows manufacturer codes in the stock table and filters by a partial code', async () => {
+    request().flush([
+      product,
+      { ...product, id: 18, codigo: '1800', descricao: 'Outro produto', fabricante: '' },
+    ]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(element.querySelector('.stock-table thead')?.textContent).toContain('Código do fabricante');
+    const codes = [...element.querySelectorAll('.manufacturer-code')].map(cell => cell.textContent?.trim());
+    expect(codes).toEqual(['901', '—']);
+
+    const search = element.querySelector<HTMLInputElement>('.search-control input')!;
+    search.value = ' 90 ';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const rows = element.querySelectorAll('.stock-table tbody tr');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain(product.descricao);
+  });
+
   it('applies a single global margin regardless of visible filters and persists it after reload', async () => {
     request().flush([{ ...product, custo: 100, valor: 0, margemPreco: null }]);
     fixture.detectChanges(); await fixture.whenStable();

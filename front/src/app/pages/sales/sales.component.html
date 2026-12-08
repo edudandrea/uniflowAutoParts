@@ -45,8 +45,26 @@
       </div>
       <section class="panel items-panel" aria-labelledby="items-title">
         <div class="panel-heading items-heading"><h2 id="items-title"><span class="section-icon"><app-icon name="package" [size]="19" /></span>Itens da venda <span class="count">({{ itens().length }})</span></h2><div class="item-actions"><a class="button" routerLink="/app/aplicacoes"><app-icon name="search" [size]="17" />Buscar por aplicação</a><a class="button" routerLink="/app/produtos"><app-icon name="plus" [size]="17" />Cadastrar produto</a><button type="button" (click)="focusProductSearch()"><app-icon name="barcode" [size]="19" />Ler código</button></div></div>
-        <label class="search product-search"><app-icon name="search" [size]="17" /><input #productSearchInput aria-label="Buscar produto" type="search" placeholder="Buscar produto por código, descrição ou referência..." [ngModel]="productSearch()" (ngModelChange)="productSearch.set($event)" /><kbd>/</kbd></label>
-        @if (productSearch().trim()) { <div class="search-results product-results" aria-label="Resultados de produtos">@for (p of productResults(); track p.id) { <button type="button" (click)="addProduct(p)"><span><strong>{{ p.descricao }}</strong><small>SKU {{ p.sku }} · ID {{ p.id }} · {{ p.marca }}</small></span><strong>{{ currency(productPrice(p)) }}</strong><app-icon name="plus" [size]="19" /></button> } @if (!productResults().length) { <p>{{ loading() ? 'Carregando produtos...' : 'Nenhum produto encontrado.' }}</p> }</div> }
+        <label class="search product-search"><app-icon name="search" [size]="17" /><input #productSearchInput aria-label="Buscar produto" type="search" placeholder="Buscar por código do fabricante, código ou descrição…" [ngModel]="productSearch()" (ngModelChange)="productSearch.set($event)" /><kbd>/</kbd></label>
+        @if (productSearch().trim()) {
+          <div class="search-results product-results" aria-label="Resultados de produtos">
+            @for (p of productResults(); track p.id) {
+              <button type="button" (click)="addProduct(p)">
+                <span>
+                  <strong>{{ p.descricao }}</strong>
+                  <small>SKU {{ p.sku }} · ID {{ p.id }} · {{ p.marca }}</small>
+                  @if (p.codfabricante) {
+                    <small>Código do fabricante {{ p.codfabricante }}</small>
+                  }
+                </span>
+                <strong>{{ currency(productPrice(p)) }}</strong>
+                <app-icon name="plus" [size]="19" />
+              </button>
+            } @empty {
+              <p>{{ loading() ? 'Carregando produtos...' : 'Nenhum produto encontrado.' }}</p>
+            }
+          </div>
+        }
         <div class="table-wrap"><table class="items-table"><thead><tr><th scope="col">#</th><th scope="col">Produto</th><th scope="col">Qtde.</th><th class="amount" scope="col">Valor unit. (R$)</th><th scope="col">Desc. (%)</th><th class="amount" scope="col">Total (R$)</th><th scope="col">Ações</th></tr></thead><tbody>
           @for (item of itens(); track item.produto.id; let index = $index) {
             <tr><td><span class="row-index">{{ index + 1 }}</span></td><td><div class="product"><span class="product-icon"><app-icon name="package" [size]="24" /></span><div><strong>{{ item.produto.sku }}</strong><span>{{ item.produto.descricao }}</span><small>{{ item.produto.marca }}</small></div></div></td><td><div class="quantity-control"><button type="button" [attr.aria-label]="'Diminuir quantidade de ' + item.produto.descricao" [disabled]="item.quantidade <= 0.01" (click)="updateItem(item.produto.id, 'quantidade', item.quantidade - 1)"><app-icon name="minus" [size]="15" /></button><input type="number" min="0.01" step="0.01" [attr.aria-label]="'Quantidade de ' + item.produto.descricao" [ngModel]="item.quantidade" (ngModelChange)="updateItem(item.produto.id, 'quantidade', $event)" /><button type="button" [attr.aria-label]="'Aumentar quantidade de ' + item.produto.descricao" (click)="updateItem(item.produto.id, 'quantidade', item.quantidade + 1)"><app-icon name="plus" [size]="15" /></button></div></td><td class="amount"><input class="money-input" type="number" min="0" step="0.01" [attr.aria-label]="'Preço de ' + item.produto.descricao" [ngModel]="item.preco" (ngModelChange)="updateItem(item.produto.id, 'preco', $event)" /></td><td><input class="discount-input" type="number" min="0" max="100" step="0.01" [attr.aria-label]="'Desconto de ' + item.produto.descricao" [ngModel]="item.desconto" (ngModelChange)="updateItem(item.produto.id, 'desconto', $event)" /></td><td class="item-total">{{ currency(itemTotal(item)) }}</td><td><button class="icon-button delete" type="button" [attr.aria-label]="'Remover ' + item.produto.descricao" (click)="removeItem(item.produto.id)"><app-icon name="trash-2" [size]="19" /></button></td></tr>

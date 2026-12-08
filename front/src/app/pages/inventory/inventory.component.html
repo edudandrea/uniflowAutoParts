@@ -112,7 +112,7 @@
           <input
             type="search"
             aria-label="Buscar itens do estoque"
-            placeholder="Buscar por código, descrição, marca ou fabricante…"
+            placeholder="Buscar por código do fabricante, código, descrição ou marca…"
             [ngModel]="searchTerm()"
             (ngModelChange)="searchTerm.set($event)"
           />
@@ -162,6 +162,7 @@
                 </label>
               </th>
               <th class="stock-code-column" scope="col">Código</th>
+              <th scope="col">Código do fabricante</th>
               <th scope="col">Produto</th>
               <th class="stock-brand-column" scope="col">Marca</th>
               <th class="stock-category-column" scope="col">Categoria</th>
@@ -185,6 +186,7 @@
                   </label>
                 </td>
                 <td class="stock-code">{{ product.codigo }}</td>
+                <td class="manufacturer-code">{{ product.fabricante || '—' }}</td>
                 <td>
                   <div class="stock-product">
                     <span class="thumb">
@@ -194,17 +196,14 @@
                         <app-icon name="package" [size]="16" />
                       }
                     </span>
-                    <div>
-                      <strong>{{ product.descricao }}</strong>
-                      @if (product.fabricante) { <small [title]="product.fabricante">Cód. fab. {{ product.fabricante }}</small> }
-                    </div>
+                    <strong>{{ product.descricao }}</strong>
                   </div>
                 </td>
                 <td class="stock-cell-label" [title]="product.marca">{{ product.marca }}</td>
                 <td class="stock-cell-label" [title]="product.categoria">{{ product.categoria }}</td>
                 <td class="stock-cell-label" [title]="product.localizacao || 'Não informada'">{{ product.localizacao || 'Não informada' }}</td>
-                <td [class.zero-stock]="product.estoque === 0">{{ product.estoque }}</td>
-                <td>{{ product.minimo }}</td>
+                <td class="stock-quantity-column" [class.zero-stock]="product.estoque === 0">{{ product.estoque }}</td>
+                <td class="stock-quantity-column">{{ product.minimo }}</td>
                 <td class="price-cell">{{ formatCurrency(product.custo) }}</td>
                 <td class="price-cell sale-price">{{ formatCurrency(product.valor) }}</td>
                 <td><span class="status-pill" [class]="statusClass(product)">{{ statusFor(product) }}</span></td>
@@ -213,7 +212,7 @@
               </tr>
             } @empty {
               <tr>
-                <td colspan="12">
+                <td colspan="13">
                   <div class="empty-list">
                     <app-icon name="boxes" />
                     <strong>{{ loading() ? 'Carregando estoque...' : loadError() ? 'Estoque indisponivel' : 'Nenhum item encontrado' }}</strong>
