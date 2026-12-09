@@ -34,6 +34,7 @@ internal static class NfeEmissionChecks
             company.Endereco = source.Endereco; company.Numero = source.Numero; company.Bairro = source.Bairro; company.Cidade = source.Cidade; company.Estado = source.Estado; company.Cep = source.Cep;
             db.ConfiguracoesFiscais.Add(NfeFixtures.Config()); db.ConfiguracoesTributarias.Add(NfeFixtures.Tax());
             var product = NfeFixtures.Produto(); product.Marca = new Marca { TenantId = 1, Nome = "Marca de teste" }; product.Categoria = new Categoria { TenantId = 1, Nome = "Categoria de teste" };
+            product.CodigoProdutoXml = "00AB-012";
             db.CadastroItens.Add(product); db.Clientes.Add(NfeFixtures.Cliente()); await db.SaveChangesAsync();
         }
         EmissaoNfeController Controller(AppDbContext db, int tenant = 1) => new(db, Tenant(tenant), new NfeAutorizacaoService(transport), new SefazEventosService(transport), Certificados(db, tenant));
@@ -106,6 +107,10 @@ internal static class NfeEmissionChecks
             var downloads = new NotasFiscaisController(db, new SefazEventosService(transport), new NfeAutorizacaoService(transport), logos, Certificados(db));
             var xmlDownload = await downloads.Baixar(first.Id, "xml", 1, default) as FileContentResult;
             Check(xmlDownload is { ContentType: "application/xml" } && System.Text.Encoding.UTF8.GetString(xmlDownload.FileContents) == (await db.NotasFiscais.SingleAsync()).Xml, "Download alterou XML autorizado.");
+            var itemXml = XDocument.Parse(System.Text.Encoding.UTF8.GetString(xmlDownload!.FileContents)).Descendants(NotaFiscalXml.Ns + "det").Single();
+            Check(itemXml.Element(NotaFiscalXml.Ns + "infAdProd")?.Value == "Código do fabricante: 00AB-012" &&
+                itemXml.Element(NotaFiscalXml.Ns + "prod")?.Element(NotaFiscalXml.Ns + "cProd")?.Value == "1",
+                "XML autorizado nao preservou o codigo do fabricante e o SKU do item.");
             var pdfDownload = await downloads.Baixar(first.Id, "pdf", 1, default) as FileContentResult;
             Check(pdfDownload is { ContentType: "application/pdf" } && pdfDownload.FileContents.AsSpan().StartsWith("%PDF-"u8), "Nao gerou PDF de nota autorizada sem anexo.");
             using (var parsed = PdfSharp.Pdf.IO.PdfReader.Open(new MemoryStream(pdfDownload!.FileContents), PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import))

@@ -108,9 +108,14 @@ Reject(() => NfeAssinatura.ValidarTitular(otherCertificate, cnpj), "Aceitou cert
 Check(SefazAmbientes.UrlServico("NFeAutorizacao4", 1).Contains("https://nfe.sefazrs.rs.gov.br/"), "Autorizacao de producao roteada incorretamente.");
 Check(SefazAmbientes.UrlServico("NFeRecepcaoEvento4", 2).Contains("nfe-homologacao"), "Evento de teste roteado para producao.");
 var discountItems = Enumerable.Range(1, 4).ToDictionary(i => i, i => NfeFixtures.Produto(i));
+discountItems[1].Codfabricante = 98765;
 var splitRequest = NfeFixtures.Request() with { Itens = Enumerable.Range(1, 4).Select(i => new back.Contracts.EmitirNfeItemRequest(i, 1, 1, 0)).ToArray(), Desconto = 0.02m, Pagamentos = [new("Pix", 3.98m)] };
 var splitNote = NfeGerador.Criar(NfeFixtures.Empresa(), NfeFixtures.Config(), NfeFixtures.Tax(), NfeFixtures.Cliente(), discountItems, splitRequest, 2, 1, emissionCertificate);
 Check(splitNote.Valor == 3.98m && XDocument.Parse(splitNote.Xml).Descendants(ns + "prod").Sum(p => decimal.Parse(p.Element(ns + "vDesc")?.Value ?? "0", System.Globalization.CultureInfo.InvariantCulture)) == 0.02m, "Rateio perdeu centavos ou gerou valores negativos.");
+var codigosFabricante = XDocument.Parse(splitNote.Xml).Descendants(ns + "infAdProd").ToArray();
+Check(codigosFabricante.Length == 1 && codigosFabricante[0].Value == "Código do fabricante: 98765" &&
+    codigosFabricante[0].Parent?.Attribute("nItem")?.Value == "1",
+    "Codigo numerico do fabricante foi omitido ou associado ao item incorreto.");
 Reject(() => NfeGerador.Criar(NfeFixtures.Empresa(), NfeFixtures.Config(), NfeFixtures.Tax(), NfeFixtures.Cliente(), new Dictionary<int,CadastroItens> { [1] = NfeFixtures.Produto() }, NfeFixtures.Request() with { Modelo = "65" }, 3, 1, emissionCertificate), "Emitiu NFC-e sem CSC e leiaute especifico.");
 // CPF and CNPJ recipients must generate the correct XML without changing company tax settings.
 foreach (var documento in new[] { "12345678909", "98765432000199" })

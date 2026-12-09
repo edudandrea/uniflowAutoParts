@@ -1,4 +1,6 @@
+using System.Text.RegularExpressions;
 using NFEDanfe;
+using NFEDanfe.Domain.Parser;
 using NFEDanfe.Options;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf.IO;
@@ -22,7 +24,22 @@ public static class NfeDanfeService
         lock (PdfGate)
         {
             using var generated = new MemoryStream();
-            DanfeGenerator.GenerateFromXmlContent(nota.Xml, generated, new DanfeOptions { LogoBytes = logo, UseDefaultLogo = false, EmitFooter = false, Font = DanfeFont.Roboto });
+            var xml = NotaFiscalXml.Ler(nota.Xml);
+            var ns = NotaFiscalXml.Ns;
+            var itens = xml.Root!.Element(ns + "NFe")!.Element(ns + "infNFe")!.Elements(ns + "det")
+                .Where(item => item.Element(ns + "prod") is not null);
+            var modelo = DanfeXmlParser.ParseDocument(xml);
+            // O renderizador usa a descrição para calcular a altura de cada linha.
+            var produtos = modelo.Produtos!.Zip(itens, (produto, item) =>
+            {
+                var complemento = item.Element(ns + "infAdProd")?.Value.Trim();
+                return string.IsNullOrWhiteSpace(complemento)
+                    ? produto
+                    // A quebra automática do DANFE só funciona entre palavras.
+                    : produto with { Descricao = produto.Descricao + "\n" + Regex.Replace(complemento, @"(\S{20})(?=\S)", "$1\n") };
+            }).ToArray();
+            var options = new DanfeOptions { LogoBytes = logo, UseDefaultLogo = false, EmitFooter = false, Font = DanfeFont.Roboto };
+            DanfeGenerator.Generate(modelo with { Produtos = produtos }, generated, options);
             generated.Position = 0;
             using var document = PdfReader.Open(generated, PdfDocumentOpenMode.Modify);
             document.Info.Title = nota.Situacao == "Cancelada" ? "DANFE - NF-e CANCELADA" : "DANFE - NF-e " + nota.Numero;

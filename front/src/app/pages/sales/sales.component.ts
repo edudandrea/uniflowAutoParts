@@ -238,6 +238,9 @@ export class SalesComponent {
   private get draftKey(): string { return this.session.storageKey('venda:rascunho'); }
   protected readonly clientes = signal<ClienteResumoResponse[]>([]);
   protected readonly produtos = signal<Produto[]>([]);
+  protected manufacturerCode(produto: Produto): string | number {
+    return produto.codigoFabricante?.trim() || produto.codfabricante || '';
+  }
   protected readonly cliente = signal<ClienteResumoResponse | null>(null);
   protected readonly itens = signal<SaleItem[]>([]);
   protected readonly pagamentos = signal<Payment[]>([{ id: crypto.randomUUID(), forma: '', valor: 0 }]);
@@ -263,8 +266,8 @@ export class SalesComponent {
     const exactCodes: Produto[] = [];
     const partialMatches: Produto[] = [];
     for (const product of this.produtos()) {
-      const { id, descricao, sku, codintern, codigoFabricante, codfabricante } = product;
-      const fabricante = codigoFabricante || codfabricante || '';
+      const { id, descricao, sku, codintern } = product;
+      const fabricante = this.manufacturerCode(product);
       if ([sku, id, codintern, fabricante].some(code => code != null && String(code).toLocaleLowerCase('pt-BR') === term)) {
         exactCodes.push(product);
       } else if (`${descricao} ${sku} ${codintern} ${fabricante}`.toLocaleLowerCase('pt-BR').includes(term)) {
@@ -344,11 +347,11 @@ export class SalesComponent {
       next: ({ clientes, produtos }) => {
         this.clientes.set(clientes.filter(c => c.ativo && c.relacionamento !== 2));
         this.produtos.set(produtos.produtos.filter(p => p.ativo));
-        this.recoverDraftPrices();
+        this.refreshDraftProducts();
         // Load the remaining catalog pages so product search is not limited to the first page.
         const pages = Math.ceil(produtos.total / 100);
         if (pages > 1) forkJoin(Array.from({ length: pages - 1 }, (_, i) => this.api.listarProdutos(this.session.empresaId, i + 2, 100))).subscribe({
-          next: results => { this.produtos.update(p => [...p, ...results.flatMap(r => r.produtos.filter(x => x.ativo))]); this.recoverDraftPrices(); this.loading.set(false); },
+          next: results => { this.produtos.update(p => [...p, ...results.flatMap(r => r.produtos.filter(x => x.ativo))]); this.refreshDraftProducts(); this.loading.set(false); },
           error: () => { this.loading.set(false); this.loadError.set('Não foi possível carregar todo o catálogo. Tente novamente.'); },
         });
         else this.loading.set(false);
@@ -384,14 +387,17 @@ export class SalesComponent {
     return Number.isFinite(produto.preco) && produto.preco > 0 ? produto.preco : 0;
   }
 
-  private recoverDraftPrices(): void {
+  private refreshDraftProducts(): void {
     const catalog = new Map(this.produtos().map(produto => [produto.id, produto]));
     this.itens.update(items => items.map(item => {
       const produto = catalog.get(item.produto.id);
+      if (!produto) return item;
       // Recupera o zero causado pela importacao sem sobrescrever precos editados.
       const precoDeCustoAntigo = item.produto.preco === 0 && item.preco === item.produto.custo;
-      return (item.preco === 0 || precoDeCustoAntigo) && !item.precoEditado && produto
-        ? { ...item, produto, preco: this.productPrice(produto) } : item;
+      if ((item.preco === 0 || precoDeCustoAntigo) && !item.precoEditado)
+        return { ...item, produto, preco: this.productPrice(produto) };
+      if (this.emissionAttempted() || this.manufacturerCode(item.produto) === this.manufacturerCode(produto)) return item;
+      return { ...item, produto: { ...item.produto, codigoFabricante: produto.codigoFabricante, codfabricante: produto.codfabricante } };
     }));
   }
 

@@ -53,7 +53,7 @@
                 <span>
                   <strong>{{ p.descricao }}</strong>
                   <small>SKU {{ p.sku }} · ID {{ p.id }} · {{ p.marca }}</small>
-                  @if (p.codigoFabricante || p.codfabricante; as codigo) {
+                  @if (manufacturerCode(p); as codigo) {
                     <small>Código do fabricante {{ codigo }}</small>
                   }
                 </span>
@@ -255,7 +255,13 @@
                 <td role="cell" class="review-item-name">
                   <div class="review-product">
                     <span class="review-product-icon"><app-icon name="package" [size]="24" /></span>
-                    <div><strong>{{ item.produto.descricao }}</strong><small>NCM {{ item.ncm ?? item.produto.ncm }} · {{ item.unidade ?? item.produto.unidadeComercial ?? 'UN' }}</small></div>
+                    <div>
+                      <strong>{{ item.produto.descricao }}</strong>
+                      @if (manufacturerCode(item.produto); as codigo) {
+                        <small>Código do fabricante {{ codigo }}</small>
+                      }
+                      <small>NCM {{ item.ncm ?? item.produto.ncm }} · {{ item.unidade ?? item.produto.unidadeComercial ?? 'UN' }}</small>
+                    </div>
                   </div>
                 </td>
                 <td role="cell"><span class="review-item-label" aria-hidden="true">Qtde.</span>{{ item.quantidade }}</td>

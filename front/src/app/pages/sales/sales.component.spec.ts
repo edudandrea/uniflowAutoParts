@@ -416,6 +416,7 @@ import { SalesComponent } from './sales.component';
     fixture.detectChanges();
 
     expect(element.querySelector('.items-panel tbody')?.textContent).toContain(product.descricao);
+    expect(element.querySelector('.review-items tbody')?.textContent).toContain('Código do fabricante 00AB-012');
   });
 
   it('never substitutes the cost for an undefined sale price', async () => {
@@ -493,6 +494,7 @@ import { SalesComponent } from './sales.component';
     Object.defineProperty(dialog, 'showModal', { value: showModal });
     element.querySelector<HTMLButtonElement>('.toolbar-actions button:first-child')!.click();
     expect(showModal).toHaveBeenCalledOnce();
+    expect(dialog.querySelector('.review-items tbody')?.textContent).toContain('Código do fabricante 98452');
     element.querySelector<HTMLButtonElement>('.finish-button')!.click();
     fixture.detectChanges();
     expect(element.querySelector('.notice')!.textContent).toContain('Selecione um cliente');

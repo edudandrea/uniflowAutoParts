@@ -242,6 +242,11 @@ public static class NfeGerador
             var imposto = E("imposto", E("ICMS", icms));
             imposto.Add(pis, cofins);
             var det = new XElement(Ns + "det", new XAttribute("nItem", i + 1), prod, imposto);
+            var codigoFabricante = p.Codfabricante != 0
+                ? p.Codfabricante.ToString(CultureInfo.InvariantCulture)
+                : p.CodigoProdutoXml?.Trim();
+            if (!string.IsNullOrWhiteSpace(codigoFabricante))
+                det.Add(E("infAdProd", $"Código do fabricante: {codigoFabricante}"));
             if (rtcRegular)
             {
                 if (tax.Regime == "1") prod.Add(E("cAtivSN", "01"));
